@@ -1,0 +1,76 @@
+name: spike-agent-sandbox
+
+on:
+  push:
+    branches: [spike/agent-sandbox-sysbox]
+
+jobs:
+  sysbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      AGENT_SANDBOX_VERSION: v1.0.13
+      AGENT_SANDBOX_SHA256: b4c76466c0e16899cde929fb4bb244012789fa7883c6715aa9fc37f1c189bdb1
+      KUBECTL: sudo k3s kubectl
+    steps:
+      - uses: actions/checkout@v4
+      - name: k3s with Sysbox
+        run: sudo sh modules/hetzner/provision.sh
+      - name: Agent Sandbox controller
+        run: |
+          curl -fsSLo sandbox.yaml "https://github.com/kubernetes-sigs/agent-sandbox/releases/download/$AGENT_SANDBOX_VERSION/sandbox.yaml"
+          echo "$AGENT_SANDBOX_SHA256  sandbox.yaml" | sha256sum -c -
+          $KUBECTL apply -f sandbox.yaml
+          $KUBECTL -n agent-sandbox-system rollout status deploy/agent-sandbox-controller --timeout=5m
+      - name: A session as a Sandbox on Sysbox
+        run: |
+          $KUBECTL apply -f - <<'YAML'
+          apiVersion: agents.x-k8s.io/v1beta1
+          kind: Sandbox
+          metadata:
+            name: fix-login
+          spec:
+            podTemplate:
+              spec:
+                runtimeClassName: sysbox-runc
+                hostUsers: false
+                automountServiceAccountToken: false
+                containers:
+                  - name: session
+                    image: docker:29.9.2-dind@sha256:9e79b879b177fbd72c34376a3dd3d91747da5db49e1f560f76aea59561471977
+                    volumeMounts:
+                      - {name: workspace, mountPath: /workspaces}
+            volumeClaimTemplates:
+              - metadata: {name: workspace}
+                spec:
+                  accessModes: [ReadWriteOnce]
+                  resources: {requests: {storage: 1Gi}}
+          YAML
+          $KUBECTL wait sandbox/fix-login --for=condition=Ready --timeout=5m
+          $KUBECTL get sandbox,pod,pvc -o wide
+      - name: Docker inside the session
+        run: |
+          pod=$($KUBECTL get pods -o name | head -1)
+          $KUBECTL exec "$pod" -- sh -c 'for i in $(seq 60); do docker info >/dev/null 2>&1 && break; sleep 2; done; docker version'
+          $KUBECTL exec "$pod" -- timeout 180 docker run --rm hello-world
+          $KUBECTL exec "$pod" -- sh -c 'echo kept > /workspaces/marker'
+      - name: Network of a container inside the session
+        continue-on-error: true
+        run: |
+          pod=$($KUBECTL get pods -o name | head -1)
+          $KUBECTL exec "$pod" -- timeout 120 docker run --rm alpine:3.22 wget -qO- https://github.com -T 20 >/dev/null && echo reached github.com
+      - name: Suspend and resume
+        run: |
+          $KUBECTL patch sandbox/fix-login --type merge -p '{"spec":{"operatingMode":"Suspended"}}'
+          for i in $(seq 60); do [ -z "$($KUBECTL get pods -o name)" ] && break; sleep 2; done
+          $KUBECTL get sandbox,pod,pvc
+          $KUBECTL patch sandbox/fix-login --type merge -p '{"spec":{"operatingMode":"Running"}}'
+          $KUBECTL wait sandbox/fix-login --for=condition=Ready --timeout=5m
+          pod=$($KUBECTL get pods -o name | head -1)
+          $KUBECTL exec "$pod" -- cat /workspaces/marker
+      - if: always()
+        name: What happened
+        run: |
+          $KUBECTL get sandbox -o yaml || true
+          $KUBECTL describe pods || true
+          $KUBECTL -n agent-sandbox-system logs deploy/agent-sandbox-controller --tail 60 || true
