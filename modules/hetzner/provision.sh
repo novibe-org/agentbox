@@ -9,6 +9,7 @@ K3S_VERSION=v1.36.5+k3s1
 K3S_INSTALL_SHA256=46177d4c99440b4c0311b67233823a8e8a2fc09693f6c89af1a7161e152fbfad
 AGENT_SANDBOX_VERSION=v1.0.13
 AGENT_SANDBOX_SHA256=b4c76466c0e16899cde929fb4bb244012789fa7883c6715aa9fc37f1c189bdb1
+AGENT_SANDBOX_IMAGE_DIGEST=sha256:28496b7eae1e878f19e66e268906da2b1d029701ef684ac3bd6514f124a3715d
 STATE=/var/lib/agentbox
 
 export DEBIAN_FRONTEND=noninteractive
@@ -91,6 +92,7 @@ YAML
 
 curl -fsSLo /tmp/agent-sandbox.yaml "https://github.com/kubernetes-sigs/agent-sandbox/releases/download/$AGENT_SANDBOX_VERSION/sandbox.yaml"
 echo "$AGENT_SANDBOX_SHA256  /tmp/agent-sandbox.yaml" | sha256sum -c -
+sed -i "s#agent-sandbox-controller:$AGENT_SANDBOX_VERSION#agent-sandbox-controller@$AGENT_SANDBOX_IMAGE_DIGEST#" /tmp/agent-sandbox.yaml
 k3s kubectl apply -f /tmp/agent-sandbox.yaml >/dev/null
 rm /tmp/agent-sandbox.yaml
 k3s kubectl -n agent-sandbox-system rollout status deployment/agent-sandbox-controller --timeout=5m >/dev/null

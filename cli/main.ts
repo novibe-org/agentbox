@@ -45,7 +45,7 @@ const host = program.command('host').description('manage the hosts that run sess
 
 host
   .command('update')
-  .description("bring a host to this agentbox's version, and with --tailnet onto your tailnet")
+  .description('check that a host runs sessions of this agentbox, and with --tailnet put it on your tailnet')
   .argument('<name>')
   .option('--tailnet', 'put the host on your tailnet and close it to the internet; its sessions keep running')
   .action((name: string, options: { tailnet?: boolean }) => updateHost(name, options.tailnet ?? false))

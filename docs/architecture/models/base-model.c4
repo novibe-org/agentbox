@@ -76,7 +76,7 @@ model {
     cli -> sessionChart 'installs, lists and uninstalls one release per session' {
       technology 'Helm, over an SSH tunnel to the host\'s Kubernetes API'
     }
-    cli -> session 'waits until set up' {
+    cli -> session 'lists, waits until set up, and checks for unpushed work before deleting' {
       technology 'kubectl, over the SSH tunnel'
     }
     cli -> session 'connects to' {
