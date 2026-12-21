@@ -63,17 +63,17 @@ export async function newSession(id: string, repo: string | undefined, host: str
   const m = host ? hostName(host) : machine()
   const source = repoSource(repo || process.env.AGENTBOX_REPO || run('git', ['remote', 'get-url', 'origin']).trim())
   const authorizedKey = readFileSync(process.env.AGENTBOX_PUBKEY || join(home, '.ssh/id_ed25519.pub'), 'utf8').trim()
-  mkdirSync(sessions, { recursive: true })
-  try {
-    writeFileSync(record, `${m}\n`, { flag: 'wx' })
-  } catch {
-    fail(`Session ${id} already exists on ${readFileSync(record, 'utf8').trim()}`)
-  }
   const refuse = (message: string): never => {
     rmSync(record, { force: true })
     return fail(message)
   }
   await withCluster(m, async (cluster) => {
+    mkdirSync(sessions, { recursive: true })
+    try {
+      writeFileSync(record, `${m}\n`, { flag: 'wx' })
+    } catch {
+      fail(`Session ${id} already exists on ${readFileSync(record, 'utf8').trim()}`)
+    }
     const installed = installSession(cluster, id, { repository: source.repository, branch: source.branch ?? '', authorizedKey })
     if (installed.outcome === 'taken') refuse(`Session ${id} already exists on ${m}`)
     if (installed.outcome === 'refused') refuse(`${m} did not take session ${id}: ${installed.reason}`)
