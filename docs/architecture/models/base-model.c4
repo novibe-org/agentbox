@@ -51,12 +51,12 @@ model {
       technology 'OpenTofu, tailscale/tailscale'
     }
     sessionChart = library 'Session chart' {
-      description 'Helm chart for one session: its pod and its volumes.'
+      description 'Helm chart for one session: its Sandbox, which brings its pod and its volume.'
       technology 'Helm'
     }
     session = application 'Session' {
-      description 'One Sysbox pod per session, which clones the workspace repo and runs its dev container in its own Docker.'
-      technology 'Kubernetes pod, Sysbox, Dev Container CLI, Docker, sshd'
+      description 'One Sandbox per session, a Sysbox pod with its own volume, which clones the workspace repo and runs its dev container in its own Docker.'
+      technology 'Agent Sandbox, Sysbox, Dev Container CLI, Docker, sshd'
     }
     feature = library 'Feature' {
       description 'The devcontainer Feature ghcr.io/novibe-org/agentbox/agentbox.'

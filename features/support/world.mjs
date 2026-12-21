@@ -72,6 +72,7 @@ AfterAll(() => {
 
 function reset() {
   if (spawnSync('sh', ['-c', 'command -v k3s']).status === 0) {
+    spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'sandbox', '--all', '--wait=true'], { stdio: 'ignore' })
     execFileSync('sudo', ['k3s', 'kubectl', 'delete', 'pod,pvc,configmap,secret', '--all', '--wait=true'], { stdio: 'ignore' })
   }
   rmSync(testHosts, { force: true })

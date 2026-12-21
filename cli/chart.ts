@@ -9,7 +9,7 @@ import defaults from '../chart/values.yaml' with { type: 'text' }
 import { fail } from '../lib/process.ts'
 import type { Cluster } from './cluster.ts'
 
-// The session pod marks its setup here; the CLI and the pod's readiness probe read them.
+// The session's pod marks its setup here; the CLI and the pod's readiness probe read them.
 const readyMarker = '/run/agentbox-ready'
 const failedMarker = '/run/agentbox-failed'
 const setupCheckMs = 3000
@@ -46,7 +46,8 @@ export function installSession(cluster: Cluster, id: string, values: SessionValu
 export async function awaitSetup(cluster: Cluster, id: string): Promise<void> {
   for (;;) {
     await sleep(setupCheckMs)
-    if (cluster.run('kubectl', ['get', 'pod', id, '-o', 'jsonpath={.status.containerStatuses[0].ready}']).trim() === 'true') return
+    const ready = cluster.attempt('kubectl', ['get', 'pod', id, '-o', 'jsonpath={.status.containerStatuses[0].ready}'])
+    if (ready.status === 0 && ready.stdout.trim() === 'true') return
     const failed = cluster.attempt('kubectl', ['exec', id, '--', 'cat', failedMarker])
     if (failed.status === 0) fail(`The setup of ${id} failed:\n${failed.stdout.trim()}`)
   }

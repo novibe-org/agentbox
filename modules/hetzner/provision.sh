@@ -1,5 +1,5 @@
 #!/bin/sh
-# Sets up an agentbox host: k3s, whose sessions run with the Sysbox runtime.
+# Sets up an agentbox host: k3s, whose sessions are Agent Sandboxes that run with the Sysbox runtime.
 # It can run again without harm.
 set -eu
 
@@ -7,6 +7,8 @@ SYSBOX_VERSION=0.7.1
 SYSBOX_SHA256=9d6d5484f980d0a17f86c492c1262015c2afb66280bdb97215b79fde6a0261c5
 K3S_VERSION=v1.36.5+k3s1
 K3S_INSTALL_SHA256=46177d4c99440b4c0311b67233823a8e8a2fc09693f6c89af1a7161e152fbfad
+AGENT_SANDBOX_VERSION=v1.0.13
+AGENT_SANDBOX_SHA256=b4c76466c0e16899cde929fb4bb244012789fa7883c6715aa9fc37f1c189bdb1
 STATE=/var/lib/agentbox
 
 export DEBIAN_FRONTEND=noninteractive
@@ -86,3 +88,9 @@ metadata:
   name: sysbox-runc
 handler: sysbox-runc
 YAML
+
+curl -fsSLo /tmp/agent-sandbox.yaml "https://github.com/kubernetes-sigs/agent-sandbox/releases/download/$AGENT_SANDBOX_VERSION/sandbox.yaml"
+echo "$AGENT_SANDBOX_SHA256  /tmp/agent-sandbox.yaml" | sha256sum -c -
+k3s kubectl apply -f /tmp/agent-sandbox.yaml >/dev/null
+rm /tmp/agent-sandbox.yaml
+k3s kubectl -n agent-sandbox-system rollout status deployment/agent-sandbox-controller --timeout=5m >/dev/null

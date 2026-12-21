@@ -8,7 +8,7 @@ agentbox is three things:
 
 - **A devcontainer Feature**, `ghcr.io/novibe-org/agentbox/agentbox`: sshd, helix, yazi, lazygit, delta, ripgrep, Cloudflare's [security-audit](https://github.com/cloudflare/security-audit-skill) skill, and the mounts that share session state across containers.
 - **A CLI**, `agentbox`, that creates hosts and creates, opens, lists and deletes sessions from your machine.
-- **A Helm chart** for one session: a pod on the host's [k3s](https://k3s.io) that runs with [Sysbox](https://github.com/nestybox/sysbox), has its own Docker, and sets its session up whether your machine stays connected or not.
+- **A Helm chart** for one session: an [Agent Sandbox](https://github.com/kubernetes-sigs/agent-sandbox) on the host's [k3s](https://k3s.io), a pod with its own volume that runs with [Sysbox](https://github.com/nestybox/sysbox), has its own Docker, and sets its session up whether your machine stays connected or not.
 
 ## Isolation
 
@@ -34,13 +34,13 @@ A host is a server that `agentbox host create` made: k3s, whose session pods run
 
 The `security-audit` skill is installed in Claude Code's managed skills folder, `/etc/claude-code/.claude/skills/`, so it is in every session without touching the shared config.
 
-A session is a pod named after it, with the label `agentbox.session=<id>`. It clones the workspace repo onto its own volume at `/workspaces/<id>` and runs the repo's dev container in its own Docker, so the session can run containers, or a local Kubernetes cluster, without reaching the host's. Root in a session is not root on the host: Sysbox maps it to an unprivileged user. The dev container user must be uid 1000, as `node` is in the Node images.
+A session is a `Sandbox` named after it, with the label `agentbox.session=<id>`, and its pod of the same name. It clones the workspace repo onto its own volume at `/workspaces/<id>` and runs the repo's dev container in its own Docker, so the session can run containers, or a local Kubernetes cluster, without reaching the host's. Root in a session is not root on the host: Sysbox maps it to an unprivileged user. The dev container user must be uid 1000, as `node` is in the Node images.
 
 The shared directories are on the volume, mounted `nosuid,nodev`, and every session can write them.
 
 ### A host on Hetzner
 
-`agentbox host create` creates the host with [OpenTofu](https://opentofu.org) and the module in [`modules/hetzner`](modules/hetzner): an Ubuntu server with the `agentbox` user, a volume mounted at `/var/lib/agentbox`, and a firewall that lets in SSH only, or nothing for a host on your tailnet. Its cloud-init runs [`provision.sh`](modules/hetzner/provision.sh), which installs k3s and Sysbox and closes the Kubernetes API to all but the host and its pods. Session workspaces and the shared logins live on the volume; the sessions' images live on the server's own disk.
+`agentbox host create` creates the host with [OpenTofu](https://opentofu.org) and the module in [`modules/hetzner`](modules/hetzner): an Ubuntu server with the `agentbox` user, a volume mounted at `/var/lib/agentbox`, and a firewall that lets in SSH only, or nothing for a host on your tailnet. Its cloud-init runs [`provision.sh`](modules/hetzner/provision.sh), which installs k3s, Sysbox and Agent Sandbox's controller and closes the Kubernetes API to all but the host and its pods. Session workspaces and the shared logins live on the volume; the sessions' images live on the server's own disk.
 
 Create an API token with read and write access in the [Hetzner Console](https://console.hetzner.com), under your project's Security > API tokens, then:
 
@@ -87,7 +87,7 @@ The CLI reaches the host's Kubernetes API through an SSH tunnel, as no port is o
 
 ```bash
 ssh -N -L 6443:127.0.0.1:6443 devbox &
-kubectl --kubeconfig ~/.agentbox/hosts/devbox/kubeconfig get pods        # the sessions
+kubectl --kubeconfig ~/.agentbox/hosts/devbox/kubeconfig get sandboxes   # the sessions
 kubectl --kubeconfig ~/.agentbox/hosts/devbox/kubeconfig logs fix-login  # a session's setup
 helm --kubeconfig ~/.agentbox/hosts/devbox/kubeconfig list               # one release per session
 ```

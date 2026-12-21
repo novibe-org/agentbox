@@ -19,8 +19,9 @@ agentboxd (ADR 0003) is a session API of our own on every host: it creates, list
 
 ## Considered Options
 
-* k3s on the host, each session a pod with the Sysbox runtime, set up by a Helm chart
+* k3s on the host, each session an Agent Sandbox with the Sysbox runtime, set up by a Helm chart
 * Keep agentboxd, with Sysbox for the session containers
+* k3s on the host, each session a plain pod and volume of our own chart
 * Coder
 * DevPod
 * kube-hetzner as the host
@@ -28,19 +29,21 @@ agentboxd (ADR 0003) is a session API of our own on every host: it creates, list
 
 ## Decision Outcome
 
-Chosen option: "k3s on the host, each session a pod with the Sysbox runtime, set up by a Helm chart", because it puts sessions behind the Kubernetes API, and Sysbox gives each one its own Docker in a user namespace: root in a session is not root on the host, yet a workspace can start k3d and Tilt inside it.
+Chosen option: "k3s on the host, each session an Agent Sandbox with the Sysbox runtime, set up by a Helm chart", because it puts sessions behind the Kubernetes API, and Sysbox gives each one its own Docker in a user namespace: root in a session is not root on the host, yet a workspace can start k3d and Tilt inside it.
 
-The CLI keeps creating hosts with OpenTofu and wraps `helm` and `kubectl` for sessions; it reaches the host's Kubernetes API, which answers the host and its pods only, through an SSH tunnel, on the tailnet too. A session pod clones the workspace repo and runs its `devcontainer.json` with the Dev Container CLI in its own Docker. A running host changes through OpenTofu: k3s through the system-upgrade-controller, and the rest through `remote-exec` steps that the module's variables trigger. The Hetzner module is written so that it can be used, and later published, on its own.
+The CLI keeps creating hosts with OpenTofu and wraps `helm` and `kubectl` for sessions; it reaches the host's Kubernetes API, which answers the host and its pods only, through an SSH tunnel, on the tailnet too. A session is a `Sandbox` of [Agent Sandbox](https://github.com/kubernetes-sigs/agent-sandbox), the Kubernetes SIG Apps project for long-lived, stateful agent workloads: one pod named after the session with its own volume, which its controller keeps, suspends and resumes. The session's pod clones the workspace repo and runs its `devcontainer.json` with the Dev Container CLI in its own Docker. A running host changes through OpenTofu: k3s through the system-upgrade-controller, and the rest through `remote-exec` steps that the module's variables trigger. The Hetzner module is written so that it can be used, and later published, on its own.
 
 It supersedes ADR 0003, and replaces ADR 0005's "later changes reach a host through agentboxd" with OpenTofu. It shaped the views `containers`, `deployment` and `createHost`.
 
 ### Consequences
 
 * Good, because sessions are listed, inspected and deleted with `helm` and `kubectl`, and the CLI is a convenience on top
+* Good, because suspending a session, keeping warm ones ready and isolating them with gVisor or Kata come from Agent Sandbox, not from code of our own
 * Good, because a session can run containers and its own cluster without `privileged`
 * Good, because agentboxd, its API and its updates go away
 * Bad, because a host needs Sysbox, which supports Ubuntu and Debian and, on Ubuntu 24.04 and later, a local AppArmor rule for its FUSE mounts
 * Bad, because a session with its own cluster costs about 0.5 to 1 GB of memory more
+* Bad, because every host runs Agent Sandbox's controller, whose documentation names gVisor and Kata but not Sysbox
 * Bad, because `remote-exec` steps are not tracked by OpenTofu and have to be idempotent
 * Neutral, because what the module takes from kube-hetzner (MIT) keeps its copyright notice
 
@@ -54,6 +57,11 @@ The scenarios under `features/` pass with sessions on k3s, in the cloud job agai
 
 * Good, because it is a small change to what works
 * Bad, because the session API stays our own
+
+### k3s on the host, each session a plain pod and volume of our own chart
+
+* Good, because the host runs no controller besides k3s
+* Bad, because suspending, resuming and warm sessions would be ours to build
 
 ### Coder
 
