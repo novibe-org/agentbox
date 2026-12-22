@@ -27,6 +27,22 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - run: docker run -d --network host --name registry registry:3
+      - name: Build the session image and the standard dev container
+        run: |
+          runner=$(hostname -I | cut -d' ' -f1)
+          docker build -q -t localhost:5000/agentbox/session images/session
+          ci=$RUNNER_TEMP/session-ci
+          mkdir -p "$ci"
+          echo "{\"insecure-registries\": [\"$runner:5000\"]}" > "$ci/daemon.json"
+          printf 'FROM localhost:5000/agentbox/session\nCOPY daemon.json /etc/docker/daemon.json\n' > "$ci/Dockerfile"
+          docker build -q -t localhost:5000/agentbox/session-ci "$ci"
+          docker push -q localhost:5000/agentbox/session-ci
+          ref=$(docker inspect --format '{{index .RepoDigests 0}}' localhost:5000/agentbox/session-ci)
+          perl -pi -e "s|^image: .*|image: $ref|" chart/values.yaml
+          images/standard/build localhost:5000/agentbox/devcontainer:ci
+          docker push -q localhost:5000/agentbox/devcontainer:ci
+          echo "AGENTBOX_TEST_STANDARD_IMAGE=$runner:5000/agentbox/devcontainer:ci" >> "$GITHUB_ENV"
       - run: npm run build
       - run: helm version --short && kubectl version --client
       - run: npm test

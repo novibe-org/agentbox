@@ -3,7 +3,7 @@ name: release
 on:
   push:
     branches: [main]
-    paths: [src/**]
+    paths: [src/**, images/standard/**]
   workflow_dispatch:
 
 jobs:
@@ -20,3 +20,12 @@ jobs:
           base-path-to-features: ./src
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
+          version=$(jq -r .version src/agentbox/devcontainer-feature.json)
+          image=ghcr.io/novibe-org/agentbox/devcontainer
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker manifest inspect "$image:$version" >/dev/null 2>&1 && exit 0
+          images/standard/build "$image:$version" "$image:${version%.*}" "$image:${version%%.*}"
+          docker push --all-tags "$image"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

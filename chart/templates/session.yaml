@@ -34,7 +34,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: session
-          image: docker:29.9.2-dind@sha256:9e79b879b177fbd72c34376a3dd3d91747da5db49e1f560f76aea59561471977
+          image: {{ required "image is required" .Values.image | quote }}
           command: [sh, /agentbox/setup.sh]
           env:
             - {name: SESSION_ID, value: {{ .Release.Name | quote }}}

@@ -94,7 +94,7 @@ kubectl --kubeconfig ~/.agentbox/hosts/devbox/kubeconfig logs fix-login  # a ses
 helm --kubeconfig ~/.agentbox/hosts/devbox/kubeconfig list               # one release per session
 ```
 
-The session chart is part of the CLI, so a session is made by the chart of the agentbox that created it.
+The session chart is part of the CLI, so a session is made by the chart of the agentbox that created it. Its pod runs the session image of that release, `ghcr.io/novibe-org/agentbox/session`, pinned by digest: Docker with git, the GitHub CLI, Node and the Dev Container CLI, built from [`images/session`](images/session).
 
 ## A workspace
 
@@ -122,6 +122,21 @@ for repo in app plugins; do
 done
 (cd projects/app && pnpm install --frozen-lockfile)
 ```
+
+### The standard dev container
+
+A workspace that needs nothing beyond that image and those Features can name agentbox's standard dev container instead, and its sessions start within a minute, as they pull a finished image and build nothing:
+
+```jsonc
+// .devcontainer/devcontainer.json
+{
+  "name": "myworkspace",
+  "image": "ghcr.io/novibe-org/agentbox/devcontainer:3",
+  "postCreateCommand": "bash .devcontainer/setup.sh"
+}
+```
+
+It is built from [`images/standard`](images/standard) with each release of the Feature and tagged with its version, so `:3` gets every release of Feature 3. A workspace with its own image or more Features builds them in each session, as before.
 
 Sessions clone and push GitHub over HTTPS with the shared GitHub login, or without credentials for a public repo before anyone has logged in; the Feature rewrites `git@github.com:` URLs to HTTPS, so existing setups keep working. The session pod runs the setup without your machine, so it cannot use your SSH agent.
 
