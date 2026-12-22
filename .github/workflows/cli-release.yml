@@ -52,7 +52,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: |
-          perl -pi -e "s|^image: .*|image: $IMAGE|" chart/values.yaml
+          perl -pi -e 's|^image: .*|image: $ENV{IMAGE}|' chart/values.yaml
         env:
           IMAGE: ${{ needs.session-image.outputs.image }}
       - run: |
