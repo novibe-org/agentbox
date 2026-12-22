@@ -58,6 +58,10 @@ model {
       description 'One Sandbox per session, a Sysbox pod with its own volume, which clones the workspace repo and runs its dev container in its own Docker.'
       technology 'Agent Sandbox, Sysbox, Dev Container CLI, Docker, sshd'
     }
+    claudeToken = store 'Claude token' {
+      description 'The host owner\'s token from claude setup-token, kept as the Kubernetes Secret claude-token on the host.'
+      technology 'Kubernetes Secret, encrypted at rest by k3s on hosts created since this slice'
+    }
     feature = library 'Feature' {
       description 'The devcontainer Feature ghcr.io/novibe-org/agentbox/agentbox.'
       technology 'git over HTTPS for GitHub, with the GitHub CLI\'s credential helper'
@@ -82,7 +86,12 @@ model {
     cli -> session 'connects to' {
       technology 'SSH, through kubectl exec on the host'
     }
+    cli -> claudeToken 'writes CLAUDE_CODE_OAUTH_TOKEN from the developer\'s environment to, on host create and host update' {
+      technology 'kubectl, over the SSH tunnel'
+    }
+    session -> claudeToken 'mounts as an optional directory, which Kubernetes keeps current, and passes it on to its dev container'
     session -> feature 'is built with'
+    feature -> claudeToken 'has Claude Code read at each start, ahead of the login in the shared Claude directory'
   }
 
   developer -> agentbox.cli 'creates hosts and sessions with'
