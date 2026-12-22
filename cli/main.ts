@@ -16,7 +16,10 @@ Environment:
   AGENTBOX_PUBKEY   key to authorize in new sessions (default: ~/.ssh/id_ed25519.pub)
   HCLOUD_TOKEN      API token of the Hetzner project that hosts are created in
   TAILSCALE_OAUTH_CLIENT_ID, TAILSCALE_OAUTH_CLIENT_SECRET
-                    OAuth client of the tailnet that --tailnet hosts join`,
+                    OAuth client of the tailnet that --tailnet hosts join
+  CLAUDE_CODE_OAUTH_TOKEN
+                    token from claude setup-token that host create and host update give the host,
+                    for Claude Code in every session on it`,
   )
 
 program
@@ -45,7 +48,7 @@ const host = program.command('host').description('manage the hosts that run sess
 
 host
   .command('update')
-  .description('check that a host runs sessions of this agentbox, and with --tailnet put it on your tailnet')
+  .description('check that a host runs sessions of this agentbox, give it CLAUDE_CODE_OAUTH_TOKEN when set, and with --tailnet put it on your tailnet')
   .argument('<name>')
   .option('--tailnet', 'put the host on your tailnet and close it to the internet; its sessions keep running')
   .action((name: string, options: { tailnet?: boolean }) => updateHost(name, options.tailnet ?? false))

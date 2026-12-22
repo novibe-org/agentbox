@@ -38,6 +38,8 @@ A session is a `Sandbox` named after it, with the label `agentbox.session=<id>`,
 
 The shared directories are on the volume, mounted `nosuid,nodev`, and every session can write them.
 
+A host can also hold your Claude token, as the Kubernetes Secret `claude-token`, which every session mounts read-only at `/agentbox/claude-token`; see [Claude Code with your token](#claude-code-with-your-token).
+
 ### A host on Hetzner
 
 `agentbox host create` creates the host with [OpenTofu](https://opentofu.org) and the module in [`modules/hetzner`](modules/hetzner): an Ubuntu server with the `agentbox` user, a volume mounted at `/var/lib/agentbox`, and a firewall that lets in SSH only, or nothing for a host on your tailnet. Its cloud-init runs [`provision.sh`](modules/hetzner/provision.sh), which installs k3s, Sysbox and Agent Sandbox's controller and closes the Kubernetes API to all but the host and its pods. Session workspaces and the shared logins live on the volume; the sessions' images live on the server's own disk.
@@ -175,6 +177,7 @@ agentbox rm fix-login
 | `AGENTBOX_PUBKEY`  | `~/.ssh/id_ed25519.pub`   | Public key authorized in each new session                                |
 | `HCLOUD_TOKEN`     |                           | API token of the Hetzner project hosts are created in                    |
 | `TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_OAUTH_CLIENT_SECRET` | | OAuth client of the tailnet that `--tailnet` hosts join |
+| `CLAUDE_CODE_OAUTH_TOKEN` | | Token from `claude setup-token` that `host create` and `host update` give the host |
 
 Sessions created before `--host` have no record and go to `AGENTBOX_MACHINE`. Some tools run `ProxyCommand` without your shell profile, so set it where they see it too, such as `launchctl setenv AGENTBOX_MACHINE agent-host` on macOS.
 
@@ -192,6 +195,18 @@ git config --global user.email "you@example.com"
 ```
 
 Deleting a session keeps them; only deleting the directories under `/var/lib/agentbox` on the host removes them.
+
+### Claude Code with your token
+
+With a token from `claude setup-token`, no session needs a Claude login, including sessions you do not start yourself:
+
+```bash
+export CLAUDE_CODE_OAUTH_TOKEN=<token>
+agentbox host create devbox --provider hetzner   # a new host
+agentbox host update devbox                      # a host you already have, or a new token
+```
+
+The CLI keeps the token as the Kubernetes Secret `claude-token` on the host, never in OpenTofu state or with Hetzner. The Feature's `claude` reads it at each start, ahead of a login in `/agentbox/claude`. A token given to a running host reaches its sessions within a minute or two; Claude Code started again there uses it. Sessions created by an agentbox up to 0.5 do not see it, and fail to rebuild their dev container with Feature 3.2: create them again.
 
 ## cmux
 

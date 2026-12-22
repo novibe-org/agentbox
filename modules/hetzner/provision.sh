@@ -30,6 +30,7 @@ if [ -f /etc/apparmor.d/fusermount3 ]; then
 fi
 
 mkdir -p /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d "$STATE/storage"
+install -d -o 1000 -g 1000 "$STATE/claude" "$STATE/gh" "$STATE/git" "$STATE/pnpm-store"
 cat > /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/sysbox.toml <<'TOML'
 [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.sysbox-runc]
   runtime_type = "io.containerd.runc.v2"

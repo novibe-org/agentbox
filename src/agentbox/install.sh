@@ -37,7 +37,7 @@ chmod -R a+rX "$SKILLS/security-audit"
 
 # Login shells over SSH don't see containerEnv, so repeat it here.
 cat > /etc/environment <<ENV
-PATH=$USER_HOME/.local/bin:/usr/local/share/npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+PATH=/usr/local/share/agentbox/bin:$USER_HOME/.local/bin:/usr/local/share/npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 CLAUDE_CONFIG_DIR=/agentbox/claude
 GH_CONFIG_DIR=/agentbox/gh
 GIT_CONFIG_GLOBAL=/agentbox/git/config
@@ -66,6 +66,22 @@ git:
 YAML
 chown -R "$USERNAME:$USERNAME" "$USER_HOME/.config" "$USER_HOME/.ssh"
 chmod 700 "$USER_HOME/.ssh"
+
+mkdir -p /usr/local/share/agentbox/bin
+cat > /usr/local/share/agentbox/bin/claude <<'SH'
+#!/bin/sh
+if [ -s /agentbox/claude-token/token ]; then
+  CLAUDE_CODE_OAUTH_TOKEN=$(cat /agentbox/claude-token/token)
+  export CLAUDE_CODE_OAUTH_TOKEN
+fi
+IFS=:
+for dir in $PATH; do
+  [ "$dir" != /usr/local/share/agentbox/bin ] && [ -x "$dir/claude" ] && exec "$dir/claude" "$@"
+done
+echo 'claude: Claude Code is not installed in this dev container' >&2
+exit 127
+SH
+chmod 755 /usr/local/share/agentbox/bin/claude
 
 cat >> /etc/bash.bashrc <<'SH'
 [ "$PWD" = "$HOME" ] && for d in /workspaces/*/; do cd "$d"; break; done

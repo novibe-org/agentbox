@@ -37,7 +37,7 @@ BeforeAll(() => {
       {
         image: 'node:22-bookworm-slim',
         remoteUser: 'node',
-        features: { './agentbox': {} },
+        features: { 'ghcr.io/anthropics/devcontainer-features/claude-code:1': {}, './agentbox': {} },
         postCreateCommand: 'bash .devcontainer/setup.sh',
       },
       null,
@@ -75,6 +75,7 @@ function reset() {
     spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'sandbox', '--all', '--wait=true'], { stdio: 'ignore' })
     execFileSync('sudo', ['k3s', 'kubectl', 'delete', 'pod,pvc,configmap,secret', '--all', '--wait=true'], { stdio: 'ignore' })
   }
+  spawnSync('sudo', ['rm', '-f', '/var/lib/agentbox/claude/.credentials.json'])
   rmSync(testHosts, { force: true })
   rmSync(join(home, '.agentbox'), { recursive: true, force: true })
   rmSync(join(home, '.ssh/agentbox.conf'), { force: true })

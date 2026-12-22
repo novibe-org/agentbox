@@ -21,6 +21,15 @@ views {
     agentbox.cli -> agentbox.hostRegistry 'keeps devbox\'s state'
     agentbox.cli -> agentbox.sshConfig 'writes devbox\'s entry, by its MagicDNS name or its IP address'
     agentbox.cli -> agentbox.hostRegistry 'waits until devbox runs k3s with Sysbox, then keeps its kubeconfig'
+    agentbox.cli -> agentbox.claudeToken 'with CLAUDE_CODE_OAUTH_TOKEN set: writes it'
+  }
+
+  dynamic view giveClaudeToken {
+    title 'Give a running host the developer\'s Claude token'
+    developer -> agentbox.cli 'agentbox host update devbox, with CLAUDE_CODE_OAUTH_TOKEN set'
+    agentbox.cli -> agentbox.claudeToken 'creates or replaces it'
+    agentbox.session -> agentbox.claudeToken 'sees the new token in its mounted directory within a minute'
+    agentbox.feature -> agentbox.claudeToken 'has Claude Code, started again in the session, read it'
   }
 
   deployment view deployment {
