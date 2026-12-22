@@ -2,7 +2,7 @@ name: cloud
 
 on:
   pull_request:
-    paths: [cli/**, chart/**, lib/**, modules/**, features/hosts/**, features/step_definitions/**, features/support/**, test/sweep, .github/workflows/cloud.yml, package.json, package-lock.json]
+    paths: [modules/**, cli/host.ts, cli/ssh.ts, features/hosts/**, features/step_definitions/hosts.mjs, test/sweep, .github/workflows/cloud.yml]
   push:
     branches: [main]
     paths: [cli/**, chart/**, lib/**, modules/**, features/hosts/**, features/step_definitions/**, features/support/**, test/sweep, .github/workflows/cloud.yml, package.json, package-lock.json]
