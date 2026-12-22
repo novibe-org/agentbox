@@ -27,7 +27,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: docker run -d --network host --name registry registry:3
+      - name: Serve images from the runner
+        run: |
+          docker create --name registry registry:3
+          docker cp registry:/bin/registry "$RUNNER_TEMP/registry"
+          docker rm registry
+          printf 'version: 0.1\nstorage:\n  filesystem:\n    rootdirectory: %s\nhttp:\n  addr: :5000\n' "$RUNNER_TEMP/images" > "$RUNNER_TEMP/registry.yml"
+          nohup "$RUNNER_TEMP/registry" serve "$RUNNER_TEMP/registry.yml" >"$RUNNER_TEMP/registry.log" 2>&1 &
+          until curl -fs localhost:5000/v2/ >/dev/null; do sleep 1; done
       - name: Build the session image and the standard dev container
         run: |
           runner=$(hostname -I | cut -d' ' -f1)
