@@ -107,7 +107,7 @@ After(function ({ result }) {
   if (cloud) destroy()
   if (result?.status === 'FAILED' && this.testHosts().length) {
     const pods = spawnSync('sudo', ['k3s', 'kubectl', 'describe', 'pods'], { encoding: 'utf8' })
-    const logs = spawnSync('sudo', ['k3s', 'kubectl', 'logs', '-l', 'agentbox.session', '--tail', '120'], { encoding: 'utf8' })
+    const logs = spawnSync('sudo', ['k3s', 'kubectl', 'logs', '-l', 'agentbox.session', '--tail', '40'], { encoding: 'utf8' })
     console.error(`--- session pods\n${pods.stdout}${logs.stdout}${logs.stderr}`)
     const sessions = join(home, '.agentbox/sessions')
     for (const session of existsSync(sessions) ? readdirSync(sessions) : []) {
