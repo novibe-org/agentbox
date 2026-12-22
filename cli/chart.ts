@@ -8,14 +8,13 @@ import session from '../chart/templates/session.yaml' with { type: 'text' }
 import defaults from '../chart/values.yaml' with { type: 'text' }
 import { fail } from '../lib/process.ts'
 import type { Cluster } from './cluster.ts'
-import { hasGitHubApp } from './github.ts'
 
 // The session's pod marks its setup here; the CLI and the pod's readiness probe read them.
 const readyMarker = '/run/agentbox-ready'
 const failedMarker = '/run/agentbox-failed'
 const setupCheckMs = 3000
 
-export type SessionValues = { repository: string; branch: string; authorizedKey: string }
+export type SessionValues = { repository: string; branch: string; authorizedKey: string; githubApp: boolean }
 export type Installed = { outcome: 'installed' } | { outcome: 'taken' } | { outcome: 'refused'; reason: string }
 
 // The chart is part of the binary, so a session always matches the CLI that created it.
@@ -34,10 +33,9 @@ function withChart<T>(work: (dir: string) => T): T {
 }
 
 export function installSession(cluster: Cluster, id: string, values: SessionValues): Installed {
-  const githubApp = hasGitHubApp(cluster)
   const installed = withChart((dir) => {
     const valuesFile = join(dir, 'values.json')
-    writeFileSync(valuesFile, JSON.stringify({ ...values, githubApp, readyMarker, failedMarker }))
+    writeFileSync(valuesFile, JSON.stringify({ ...values, readyMarker, failedMarker }))
     return cluster.attempt('helm', ['install', id, dir, '-f', valuesFile])
   })
   if (installed.status === 0) return { outcome: 'installed' }

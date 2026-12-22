@@ -1,6 +1,9 @@
 import { createSign } from 'node:crypto'
+import { existsSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { fail } from '../lib/process.ts'
-import { type Cluster, withCluster } from './cluster.ts'
+import { withCluster } from './cluster.ts'
+import { hosts } from './paths.ts'
 
 const api = process.env.GITHUB_API_URL || 'https://api.github.com'
 
@@ -104,7 +107,13 @@ const tokenSecret = ({ slug, bot }: GitHubApp) => ({
   },
 })
 
+// Known on the developer's machine, as a session must not decide what it gets of the developer's own access.
+const appRecord = (host: string) => join(hosts, host, 'github-app')
+
+export const hasGitHubApp = (host: string): boolean => existsSync(appRecord(host))
+
 export async function giveGitHubApp(host: string, app: GitHubApp): Promise<void> {
+  writeFileSync(appRecord(host), `${app.slug}\n`)
   await withCluster(host, async (cluster) => {
     cluster.run(
       'helm',
@@ -123,8 +132,4 @@ export async function giveGitHubApp(host: string, app: GitHubApp): Promise<void>
     if (made.status !== 0) fail(`${host} got no token for ${app.slug} from GitHub: kubectl describe externalsecret github-token to look`)
   })
   console.log(`Sessions on ${host} reach GitHub as ${app.slug}`)
-}
-
-export function hasGitHubApp(cluster: Cluster): boolean {
-  return cluster.run('kubectl', ['get', 'secret', 'github-app', '--ignore-not-found', '-o', 'name']).trim() !== ''
 }

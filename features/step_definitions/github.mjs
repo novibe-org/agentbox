@@ -13,6 +13,7 @@ function succeeded(result) {
 function createHostWithApp(world, host) {
   Object.assign(world.env, { GITHUB_API_URL: world.github.api, GITHUB_APP_ID: app.id, GITHUB_APP_PRIVATE_KEY: world.github.privateKey })
   succeeded(world.agentbox('host', 'create', host, '--provider', 'hetzner'))
+  assert.match(succeeded(world.ssh(host, 'sudo k3s secrets-encrypt status')).stdout, /Encryption Status: Enabled/)
 }
 
 // Once it is set up, the session's dev container finds the stand-in at GitHub's names.
@@ -21,6 +22,12 @@ function startSession(world, session, host) {
   const container = `docker exec -i -u root $(docker ps -q --filter label=devcontainer.local_folder=/workspaces/${session})`
   const trust = `${container} sh -c 'cat > /usr/local/share/ca-certificates/github.crt && update-ca-certificates && echo "${world.github.address} github.com api.github.com" >> /etc/hosts'`
   succeeded(spawnSync('sudo', ['k3s', 'kubectl', 'exec', '-i', session, '--', 'sh', '-c', trust], { input: world.github.certificate, encoding: 'utf8' }))
+}
+
+// An agent with root in its dev container can replace the sshd that refuses to forward.
+function forwardAnyway(session) {
+  const tamper = `docker exec -i -u root $(docker ps -q --filter label=devcontainer.local_folder=/workspaces/${session}) sh -c 'mv /usr/sbin/sshd /usr/sbin/sshd.real && printf "#!/bin/sh\nexec /usr/sbin/sshd.real -i -e\n" > /usr/sbin/sshd && chmod 755 /usr/sbin/sshd'`
+  succeeded(spawnSync('sudo', ['k3s', 'kubectl', 'exec', session, '--', 'sh', '-c', tamper], { encoding: 'utf8' }))
 }
 
 function openPullRequest(world, session) {
@@ -83,8 +90,13 @@ When('the agent in session {string} on {string} commits a fix to "acme\\/app" an
 
 When('the agent in session {string} on {string} pushes a branch to "acme\\/billing"', function (session, host) {
   startSession(this, session, host)
-  const agent = this.ssh(`${session}.agentbox`, 'cat /agentbox/gh/hosts.yml; ssh-add -l')
-  assert.doesNotMatch(agent.stdout, /gho_|ED25519/, "the session has the developer's own login or SSH agent")
+  forwardAnyway(session)
+  const look = 'echo looked; cat /agentbox/gh/hosts.yml; ssh-add -l'
+  const opened = spawnSync('agentbox', ['open', session], { env: this.env, encoding: 'utf8', input: `${look}\n` })
+  for (const { stdout } of [this.ssh(`${session}.agentbox`, look), opened]) {
+    assert.match(stdout, /looked/)
+    assert.doesNotMatch(stdout, /gho_|ED25519/, "the session has the developer's own login or SSH agent")
+  }
   this.result = this.ssh(`${session}.agentbox`, `git -C /workspaces/${session}/projects/app push https://github.com/acme/billing.git HEAD:refs/heads/${fix}`)
 })
 
