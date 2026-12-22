@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { version } from '../package.json'
 import { hostName } from '../lib/names.ts'
 import { fail, onPath, run, succeeds } from '../lib/process.ts'
-import { fetchKubeconfig } from './cluster.ts'
+import { fetchKubeconfig, withCluster } from './cluster.ts'
 import { hosts } from './paths.ts'
 import { writeSshConfig } from './ssh.ts'
 
@@ -46,6 +46,7 @@ export async function createHost(name: string, _provider: string, tailnet: boole
       console.log(`Replacing the host key of ${name}`)
       await rotateHostKey(name, d)
       fetchKubeconfig(name)
+      await giveClaudeToken(name)
       console.log(`Host ${name} is ready: agentbox new <id> <repo> --host ${name}`)
       return
     }
@@ -133,6 +134,22 @@ output "address" {
 `
 }
 
+async function giveClaudeToken(name: string): Promise<void> {
+  const token = process.env.CLAUDE_CODE_OAUTH_TOKEN?.trim()
+  if (!token) return
+  const secret = {
+    apiVersion: 'v1',
+    kind: 'Secret',
+    metadata: { name: 'claude-token' },
+    type: 'Opaque',
+    data: { token: Buffer.from(token).toString('base64') },
+  }
+  await withCluster(name, async (cluster) => {
+    cluster.run('kubectl', ['apply', '--server-side', '--force-conflicts', '--field-manager=agentbox', '-f', '-'], JSON.stringify(secret))
+  })
+  console.log(`${name} has your Claude token`)
+}
+
 function requireTailnetAccess(): void {
   if (!(process.env.TAILSCALE_OAUTH_CLIENT_ID && process.env.TAILSCALE_OAUTH_CLIENT_SECRET)) {
     fail(
@@ -147,6 +164,7 @@ export async function updateHost(name: string, tailnet: boolean): Promise<void> 
   const d = join(hosts, name)
   if (!existsSync(d)) fail(`No host ${name}: agentbox host create ${name} --provider hetzner`)
   if (!existsSync(join(d, 'kubeconfig'))) fail(`${name} is too old to run sessions: it was created by an agentbox before 0.5, so create it again`)
+  await giveClaudeToken(name)
   if (!tailnet) return console.log(`${name} is up to date`)
   requireTailnetAccess()
   if (readFileSync(join(d, 'main.tf'), 'utf8').includes('module "tailnet"')) return console.log(`${name} is on your tailnet`)

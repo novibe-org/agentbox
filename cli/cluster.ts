@@ -46,7 +46,7 @@ async function awaitTunnel(port: number, tunnel: ChildProcess, host: string): Pr
 
 type Tool = 'kubectl' | 'helm'
 
-export type Cluster = { run: (tool: Tool, args: string[]) => string; attempt: (tool: Tool, args: string[]) => Outcome }
+export type Cluster = { run: (tool: Tool, args: string[], input?: string) => string; attempt: (tool: Tool, args: string[]) => Outcome }
 
 // The host's Kubernetes API answers the host and its pods only, so every call goes through an SSH tunnel.
 export async function withCluster<T>(host: string, work: (cluster: Cluster) => Promise<T>): Promise<T> {
@@ -61,7 +61,7 @@ export async function withCluster<T>(host: string, work: (cluster: Cluster) => P
     const server = `https://127.0.0.1:${port}`
     const connectionFlags = (tool: Tool) => ['--kubeconfig', kubeconfig(host), tool === 'helm' ? '--kube-apiserver' : '--server', server]
     return await work({
-      run: (tool, args) => run(tool, [...connectionFlags(tool), ...args]),
+      run: (tool, args, input) => run(tool, [...connectionFlags(tool), ...args], { input }),
       attempt: (tool, args) => attempt(tool, [...connectionFlags(tool), ...args]),
     })
   } finally {

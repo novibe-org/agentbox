@@ -1,6 +1,6 @@
 {
   "id": "agentbox",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "name": "agentbox",
   "description": "A container per coding-agent session: sshd, helix, yazi, lazygit, delta, Cloudflare's security-audit skill, and the session state shared from the host.",
   "documentationURL": "https://github.com/novibe-org/agentbox",
@@ -16,10 +16,12 @@
     "npm_config_store_dir": "/agentbox/pnpm-store",
     "pnpm_config_store_dir": "/agentbox/pnpm-store",
     "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0",
-    "EDITOR": "hx"
+    "EDITOR": "hx",
+    "PATH": "/usr/local/share/agentbox/bin:${PATH}"
   },
   "mounts": [
     { "source": "/var/lib/agentbox/claude", "target": "/agentbox/claude", "type": "bind" },
+    { "source": "/var/lib/agentbox/claude-token", "target": "/agentbox/claude-token", "type": "bind" },
     { "source": "/var/lib/agentbox/gh", "target": "/agentbox/gh", "type": "bind" },
     { "source": "/var/lib/agentbox/git", "target": "/agentbox/git", "type": "bind" },
     { "source": "/var/lib/agentbox/pnpm-store", "target": "/agentbox/pnpm-store", "type": "bind" }

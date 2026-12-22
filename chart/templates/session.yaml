@@ -50,6 +50,7 @@ spec:
           volumeMounts:
             - {name: setup, mountPath: /agentbox}
             - {name: workspace, mountPath: /workspaces}
+            - {name: claude-token, mountPath: /var/lib/agentbox/claude-token, readOnly: true}
             {{- range $shared }}
             - {name: {{ . }}, mountPath: /var/lib/agentbox/{{ . }}}
             {{- end }}
@@ -57,6 +58,10 @@ spec:
         - name: setup
           configMap:
             name: {{ .Release.Name }}-setup
+        - name: claude-token
+          secret:
+            secretName: claude-token
+            optional: true
         # Shared by every session on the host, as the agentbox Feature expects
         {{- range $shared }}
         - name: {{ . }}
