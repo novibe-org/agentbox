@@ -62,6 +62,14 @@ model {
       description 'The host owner\'s token from claude setup-token, kept as the Kubernetes Secret claude-token on the host.'
       technology 'Kubernetes Secret, encrypted at rest by k3s on hosts created since this slice'
     }
+    githubAppKey = store 'GitHub App key' {
+      description 'The host owner\'s GitHub App: its id and private key, kept as the Kubernetes Secret github-app on the host, which no session mounts.'
+      technology 'Kubernetes Secret'
+    }
+    githubToken = store 'GitHub App token' {
+      description 'An installation access token of the host owner\'s GitHub App with the app\'s git identity, kept as the Kubernetes Secret github-token on the host.'
+      technology 'Kubernetes Secret, External Secrets Operator'
+    }
     feature = library 'Feature' {
       description 'The devcontainer Feature ghcr.io/novibe-org/agentbox/agentbox.'
       technology 'git over HTTPS for GitHub, with the GitHub CLI\'s credential helper'
@@ -89,8 +97,19 @@ model {
     cli -> claudeToken 'writes CLAUDE_CODE_OAUTH_TOKEN from the developer\'s environment to, on host create and host update' {
       technology 'kubectl, over the SSH tunnel'
     }
+    cli -> githubAppKey 'writes GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY from the developer\'s environment to, on host create' {
+      technology 'kubectl, over the SSH tunnel'
+    }
+    cli -> githubToken 'sets up the renewal of, with the External Secrets Operator' {
+      technology 'Helm and kubectl, over the SSH tunnel'
+    }
+    githubToken -> githubAppKey 'is renewed every 30 minutes with' {
+      technology 'External Secrets Operator, GithubAccessToken generator'
+    }
+    session -> githubToken 'mounts as an optional directory, which Kubernetes keeps current, and passes it on to its dev container'
     session -> claudeToken 'mounts as an optional directory, which Kubernetes keeps current, and passes it on to its dev container'
     session -> feature 'is built with'
+    feature -> githubToken 'has git and the GitHub CLI read at each use'
     feature -> claudeToken 'has Claude Code read at each start, ahead of the login in the shared Claude directory'
   }
 
@@ -105,6 +124,12 @@ model {
     technology 'remote-exec over SSH, tailscaled'
   }
   agentbox.session -> github 'clones the workspace repo and its repos from, and pushes to' {
-    technology 'HTTPS, the shared GitHub login if there is one'
+    technology 'HTTPS, with the GitHub App token or the shared GitHub login if there is one'
+  }
+  agentbox.cli -> github 'finds the GitHub App\'s installation and bot account on' {
+    technology 'GitHub REST API'
+  }
+  agentbox.githubToken -> github 'is issued by' {
+    technology 'GitHub REST API, from the External Secrets Operator'
   }
 }

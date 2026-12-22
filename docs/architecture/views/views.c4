@@ -22,6 +22,9 @@ views {
     agentbox.cli -> agentbox.sshConfig 'writes devbox\'s entry, by its MagicDNS name or its IP address'
     agentbox.cli -> agentbox.hostRegistry 'waits until devbox runs k3s with Sysbox, then keeps its kubeconfig'
     agentbox.cli -> agentbox.claudeToken 'with CLAUDE_CODE_OAUTH_TOKEN set: writes it'
+    agentbox.cli -> github 'with GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY set: finds the app\'s installation and bot account'
+    agentbox.cli -> agentbox.githubAppKey 'writes the app\'s id and key'
+    agentbox.cli -> agentbox.githubToken 'installs the External Secrets Operator, which keeps the token current'
   }
 
   dynamic view giveClaudeToken {
