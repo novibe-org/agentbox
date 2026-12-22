@@ -34,7 +34,7 @@ model {
     }
     hostRegistry = store 'Host registry' {
       description 'One directory per host under ~/.agentbox/hosts, holding its OpenTofu state.'
-      technology 'OpenTofu state, SSH key pair, kubeconfig'
+      technology 'OpenTofu state, SSH key pair, kubeconfig, the name of the host\'s GitHub App'
     }
     sessionRegistry = store 'Session registry' {
       description 'One file per session under ~/.agentbox/sessions, naming the host it runs on.'
@@ -60,7 +60,7 @@ model {
     }
     claudeToken = store 'Claude token' {
       description 'The host owner\'s token from claude setup-token, kept as the Kubernetes Secret claude-token on the host.'
-      technology 'Kubernetes Secret, encrypted at rest by k3s on hosts created since this slice'
+      technology 'Kubernetes Secret, encrypted at rest by k3s, except on hosts created before it was told to'
     }
     githubAppKey = store 'GitHub App key' {
       description 'The host owner\'s GitHub App: its id and private key, kept as the Kubernetes Secret github-app on the host, which no session mounts.'
@@ -72,7 +72,7 @@ model {
     }
     feature = library 'Feature' {
       description 'The devcontainer Feature ghcr.io/novibe-org/agentbox/agentbox.'
-      technology 'git over HTTPS for GitHub, with the GitHub CLI\'s credential helper'
+      technology 'git over HTTPS for GitHub, with its own credential helper, which uses the GitHub App token or the GitHub CLI\'s login'
     }
 
     cli -> hostRegistry 'keeps each host\'s state, and the kubeconfig it reads from the host over SSH, in'
@@ -124,7 +124,10 @@ model {
     technology 'remote-exec over SSH, tailscaled'
   }
   agentbox.session -> github 'clones the workspace repo and its repos from, and pushes to' {
-    technology 'HTTPS, with the GitHub App token or the shared GitHub login if there is one'
+    technology 'HTTPS; the workspace repo without a login on a host with a GitHub App, everything else with the GitHub App token or the shared GitHub login if there is one'
+  }
+  agentbox.feature -> github 'has git\'s credential helper look up the repos the GitHub App is installed on' {
+    technology 'GitHub REST API, with the GitHub App token'
   }
   agentbox.cli -> github 'finds the GitHub App\'s installation and bot account on' {
     technology 'GitHub REST API'

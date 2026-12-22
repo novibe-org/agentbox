@@ -36,7 +36,7 @@ It shaped the views `containers`, `deployment` and `createHost`.
 
 * Good, because a token leaked from a session ends within an hour, and the key stays on the host
 * Good, because a renewed token reaches running sessions through their mounted directory
-* Bad, because a host with a GitHub App runs one more controller, which can read every Secret on the host
+* Bad, because a host with a GitHub App runs one more controller, which can read every Secret in the sessions' namespace, the Claude token among them
 * Bad, because every session on a host gets the same token, for every repo of the installation
 * Bad, because a token belongs to one installation, so repos of a second account need a second token
 * Bad, because the developer cannot use their SSH keys from inside a session on such a host
