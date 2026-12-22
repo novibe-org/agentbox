@@ -45,6 +45,8 @@ Then("session {string} opens from a terminal app that runs ssh without the devel
 Then('session {string} opens within a minute', function (session) {
   succeeded(this.result)
   console.error(`${session} opened in ${Math.round(this.took / 1000)}s`)
+  console.error(spawnSync('sudo', ['k3s', 'kubectl', 'logs', session, '--timestamps'], { encoding: 'utf8' }).stdout)
+  console.error(spawnSync('sudo', ['k3s', 'kubectl', 'describe', 'pod', session], { encoding: 'utf8' }).stdout.split('Events:')[1])
   assert.ok(this.took <= 60_000, `${session} took ${Math.round(this.took / 1000)}s`)
   const opened = this.ssh(`${session}.agentbox`, 'echo opened')
   assert.equal(opened.stdout.trim(), 'opened', opened.stderr)

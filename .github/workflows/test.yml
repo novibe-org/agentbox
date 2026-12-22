@@ -52,6 +52,6 @@ jobs:
           echo "AGENTBOX_TEST_STANDARD_IMAGE=$runner:5000/agentbox/devcontainer:ci" >> "$GITHUB_ENV"
       - run: npm run build
       - run: helm version --short && kubectl version --client
-      - run: npx cucumber-js --name 'standard image'
+      - run: npx cucumber-js features/sessions/creation.feature
         env:
           AGENTBOX_E2E: "1"
