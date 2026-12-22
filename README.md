@@ -125,7 +125,7 @@ done
 
 ### The standard dev container
 
-A workspace that needs nothing beyond that image and those Features can name agentbox's standard dev container instead, and its sessions start within a minute, as they pull a finished image and build nothing:
+A workspace can name agentbox's standard dev container instead: Node 22 on Debian (`node:22-bookworm-slim`) with Claude Code, the GitHub CLI and the agentbox Feature, as user `node`. Its sessions start within a minute, as they pull a finished image and build nothing:
 
 ```jsonc
 // .devcontainer/devcontainer.json
