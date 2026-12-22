@@ -12,7 +12,7 @@ agentbox is three things:
 
 ## Isolation
 
-Sessions are isolated from each other and from your laptop, not from your accounts. Every session sees the same Claude Code login, GitHub login and git identity, and clones and pushes GitHub over HTTPS with that login. Your SSH agent is still forwarded in while you are connected. An agent in a session can push wherever you can.
+Sessions are isolated from each other and from your laptop, not from your accounts. Every session sees the same Claude Code login, GitHub login and git identity, and clones and pushes GitHub over HTTPS with that login. Your SSH agent is still forwarded in while you are connected. An agent in a session can push wherever you can, unless the host has a [GitHub App](#github-with-your-github-app): then it reaches only the repos the app is installed on.
 
 ## Setup at a glance
 
@@ -38,7 +38,7 @@ A session is a `Sandbox` named after it, with the label `agentbox.session=<id>`,
 
 The shared directories are on the volume, mounted `nosuid,nodev`, and every session can write them.
 
-A host can also hold your Claude token, as the Kubernetes Secret `claude-token`, which every session mounts read-only at `/agentbox/claude-token`; see [Claude Code with your token](#claude-code-with-your-token).
+A host can also hold your Claude token, as the Kubernetes Secret `claude-token`, which every session mounts read-only at `/agentbox/claude-token`; see [Claude Code with your token](#claude-code-with-your-token). With a [GitHub App](#github-with-your-github-app), sessions mount its current token at `/agentbox/github-token`, and an empty directory in place of `/var/lib/agentbox/gh`.
 
 ### A host on Hetzner
 
@@ -177,6 +177,7 @@ agentbox rm fix-login
 | `AGENTBOX_PUBKEY`  | `~/.ssh/id_ed25519.pub`   | Public key authorized in each new session                                |
 | `HCLOUD_TOKEN`     |                           | API token of the Hetzner project hosts are created in                    |
 | `TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_OAUTH_CLIENT_SECRET` | | OAuth client of the tailnet that `--tailnet` hosts join |
+| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | | GitHub App that `host create` gives the host |
 | `CLAUDE_CODE_OAUTH_TOKEN` | | Token from `claude setup-token` that `host create` and `host update` give the host |
 
 Sessions created before `--host` have no record and go to `AGENTBOX_MACHINE`. Some tools run `ProxyCommand` without your shell profile, so set it where they see it too, such as `launchctl setenv AGENTBOX_MACHINE agent-host` on macOS.
@@ -207,6 +208,19 @@ agentbox host update devbox                      # a host you already have, or a
 ```
 
 The CLI keeps the token as the Kubernetes Secret `claude-token` on the host, never in OpenTofu state or with Hetzner. The Feature's `claude` reads it at each start, ahead of a login in `/agentbox/claude`. A token given to a running host reaches its sessions within a minute or two; Claude Code started again there uses it. Sessions created by an agentbox up to 0.5 do not see it, and fail to rebuild their dev container with Feature 3.2: create them again.
+
+### GitHub with your GitHub App
+
+With a [GitHub App](https://docs.github.com/en/apps/creating-github-apps) of your own, the sessions on a host reach GitHub as the app instead of as you: commits, pushes and pull requests are the app's, and only repos the app is installed on can be reached. Give it read and write access to contents, issues, pull requests and workflows, and read access to actions, checks and commit statuses. Install it on one account, generate a private key, and create the host with both:
+
+```bash
+export GITHUB_APP_ID=<id> GITHUB_APP_PRIVATE_KEY="$(cat <app>.private-key.pem)"
+agentbox host create devbox --provider hetzner
+```
+
+The key stays on the host, as the Kubernetes Secret `github-app`, which no session mounts. The [External Secrets Operator](https://external-secrets.io), which the CLI installs on the host, makes a token from it every 30 minutes; sessions see only that token, which GitHub ends after an hour. `git` and `gh` in a session use it by themselves.
+
+On such a host your own GitHub login is not mounted into sessions and your SSH agent is not forwarded, so an agent cannot push as you. You still open sessions with your SSH key as before. A workspace repo has to be public for now, as the host clones it without the app. Without a GitHub App, a host works with your login, as above.
 
 ## cmux
 

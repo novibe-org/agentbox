@@ -51,6 +51,7 @@ spec:
             - {name: setup, mountPath: /agentbox}
             - {name: workspace, mountPath: /workspaces}
             - {name: claude-token, mountPath: /var/lib/agentbox/claude-token, readOnly: true}
+            - {name: github-token, mountPath: /var/lib/agentbox/github-token, readOnly: true}
             {{- range $shared }}
             - {name: {{ . }}, mountPath: /var/lib/agentbox/{{ . }}}
             {{- end }}
@@ -62,10 +63,18 @@ spec:
           secret:
             secretName: claude-token
             optional: true
+        - name: github-token
+          secret:
+            secretName: github-token
+            optional: true
         # Shared by every session on the host, as the agentbox Feature expects
         {{- range $shared }}
         - name: {{ . }}
+          {{- if and (eq . "gh") $.Values.githubApp }}
+          emptyDir: {}
+          {{- else }}
           hostPath:
             path: /var/lib/agentbox/{{ . }}
             type: DirectoryOrCreate
+          {{- end }}
         {{- end }}

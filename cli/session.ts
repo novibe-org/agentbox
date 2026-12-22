@@ -120,10 +120,12 @@ export async function removeSession(id: string): Promise<void> {
   rmSync(join(sessions, id), { force: true })
 }
 
+// On a host with a GitHub App the session gets no way to GitHub as the developer, such as their SSH agent.
 export function proxy(target: string): never {
   const id = sessionId(target.replace(/\.agentbox$/, ''))
   const startSshd = `c=$(docker ps -q --filter label=devcontainer.local_folder=/workspaces/${id}); ` +
     `[ -n "$c" ] || { echo "No session ${id} on this host" >&2; exit 1; }; ` +
-    `exec docker exec -i -u root $c sh -c "mkdir -p -m 755 /run/sshd && exec /usr/sbin/sshd -i -e"`
+    `[ ! -s /var/lib/agentbox/github-token/token ] || o="-o AllowAgentForwarding=no"; ` +
+    `exec docker exec -i -u root $c sh -c "mkdir -p -m 755 /run/sshd && exec /usr/sbin/sshd -i -e $o"`
   exec('ssh', [sessionHost(id), `sudo k3s kubectl exec -i ${id} -- sh -c '${startSshd}'`])
 }

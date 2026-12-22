@@ -41,6 +41,9 @@ PATH=/usr/local/share/agentbox/bin:$USER_HOME/.local/bin:/usr/local/share/npm-gl
 CLAUDE_CONFIG_DIR=/agentbox/claude
 GH_CONFIG_DIR=/agentbox/gh
 GIT_CONFIG_GLOBAL=/agentbox/git/config
+GIT_CONFIG_COUNT=1
+GIT_CONFIG_KEY_0=include.path
+GIT_CONFIG_VALUE_0=/agentbox/github-token/gitconfig
 npm_config_store_dir=/agentbox/pnpm-store
 pnpm_config_store_dir=/agentbox/pnpm-store
 COREPACK_ENABLE_DOWNLOAD_PROMPT=0
@@ -55,7 +58,8 @@ git config --system delta.line-numbers true
 git config --system merge.conflictStyle zdiff3
 git config --system url."https://github.com/".insteadOf "git@github.com:"
 git config --system --add url."https://github.com/".insteadOf "ssh://git@github.com/"
-git config --system credential."https://github.com".helper '!f() { command -v gh >/dev/null || exit 0; exec gh auth git-credential "$@"; }; f'
+git config --system credential."https://github.com".helper /usr/local/share/agentbox/git-credential-github
+git config --system credential."https://github.com".useHttpPath true
 ssh-keyscan -t ed25519 github.com >> /etc/ssh/ssh_known_hosts 2>/dev/null
 
 mkdir -p "$USER_HOME/.config/lazygit" "$USER_HOME/.ssh"
@@ -81,7 +85,50 @@ done
 echo 'claude: Claude Code is not installed in this dev container' >&2
 exit 127
 SH
-chmod 755 /usr/local/share/agentbox/bin/claude
+cat > /usr/local/share/agentbox/bin/gh <<'SH'
+#!/bin/sh
+if [ -s /agentbox/github-token/token ]; then
+  GH_TOKEN=$(cat /agentbox/github-token/token)
+  export GH_TOKEN
+fi
+IFS=:
+for dir in $PATH; do
+  [ "$dir" != /usr/local/share/agentbox/bin ] && [ -x "$dir/gh" ] && exec "$dir/gh" "$@"
+done
+echo 'gh: the GitHub CLI is not installed in this dev container' >&2
+exit 127
+SH
+
+# Git's credential helper: the token of the host's GitHub App, or the login of the GitHub CLI.
+cat > /usr/local/share/agentbox/git-credential-github <<'SH'
+#!/bin/sh
+app=/agentbox/github-token
+if [ ! -s "$app/token" ]; then
+  gh --version >/dev/null 2>&1 || exit 0
+  exec gh auth git-credential "$@"
+fi
+[ "$1" = get ] || exit 0
+token=$(cat "$app/token")
+repo=$(sed -n 's/^path=//p' | cut -d/ -f1,2 | sed -e 's/\.git$//' -e 's/\.wiki$//')
+
+# GitHub only says "not found", so look the repo up among those the app is installed on.
+page=1
+while [ -n "$repo" ]; do
+  repos=$(printf 'header = "Authorization: Bearer %s"\n' "$token" |
+    curl -fsS -m 10 -K - "https://api.github.com/installation/repositories?per_page=100&page=$page" 2>/dev/null) || break
+  names=$(printf '%s' "$repos" | grep -o '"full_name": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/')
+  printf '%s\n' "$names" | grep -Fixq -e "$repo" && break
+  if [ "$(printf '%s\n' "$names" | wc -l)" -lt 100 ]; then
+    name=$(cat "$app/app")
+    echo "$name is not installed on $repo. Its owner can add the repo at https://github.com/apps/$name" >&2
+    echo quit=1
+    exit 0
+  fi
+  page=$((page + 1))
+done
+printf 'username=x-access-token\npassword=%s\n' "$token"
+SH
+chmod 755 /usr/local/share/agentbox/bin/claude /usr/local/share/agentbox/bin/gh /usr/local/share/agentbox/git-credential-github
 
 cat >> /etc/bash.bashrc <<'SH'
 [ "$PWD" = "$HOME" ] && for d in /workspaces/*/; do cd "$d"; break; done
