@@ -32,6 +32,15 @@ views {
     agentbox.feature -> agentbox.claudeToken 'has Claude Code, started again in the session, read it'
   }
 
+  dynamic view startSessionOnStandardImage {
+    title 'Start a session from a workspace on the standard dev container'
+    developer -> agentbox.cli 'agentbox new fix-login acme/workspace --host devbox'
+    agentbox.cli -> agentbox.sessionChart 'installs fix-login, with the session image pinned by digest'
+    agentbox.session -> github 'pulls the session image, clones acme/workspace, pulls the standard dev container'
+    agentbox.session -> agentbox.standardImage 'runs the dev container from it, building nothing'
+    agentbox.cli -> agentbox.session 'waits until set up, then connects'
+  }
+
   deployment view deployment {
     title 'Deployment'
     include devMachine, hetznerCloud, hetznerCloud.server
