@@ -20,6 +20,12 @@ Feature: Session creation
     When the developer starts session "fix-login" from "acme/workspace" on "devbox"
     Then session "fix-login" opens from a terminal app that runs ssh without the developer's PATH
 
+  Scenario: A session from a workspace on agentbox's standard image is ready within a minute
+    Given the developer has host "devbox"
+    And "acme/workspace" uses agentbox's standard dev container
+    When the developer starts session "fix-login" from "acme/workspace" on "devbox"
+    Then session "fix-login" opens within a minute
+
   @backlog
   Scenario: A session whose setup fails tells the developer why
     Given the setup of "acme/workspace" fails cloning "acme/app"
