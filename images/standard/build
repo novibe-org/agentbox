@@ -9,3 +9,4 @@ cp -R "$repo/src/agentbox" "$dir/.devcontainer/agentbox"
 names=
 for name; do names="$names --image-name $name"; done
 npx -y @devcontainers/cli@0.89.0 build --workspace-folder "$dir" --label org.opencontainers.image.source=https://github.com/novibe-org/agentbox $names
+docker run --rm "$1" git --version

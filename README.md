@@ -94,7 +94,7 @@ kubectl --kubeconfig ~/.agentbox/hosts/devbox/kubeconfig logs fix-login  # a ses
 helm --kubeconfig ~/.agentbox/hosts/devbox/kubeconfig list               # one release per session
 ```
 
-The session chart is part of the CLI, so a session is made by the chart of the agentbox that created it. Its pod runs the session image of that release, `ghcr.io/novibe-org/agentbox/session`, pinned by digest: Docker with git, the GitHub CLI, Node and the Dev Container CLI, built from [`images/session`](images/session).
+The session chart is part of the CLI, so a session is made by the chart of the agentbox that created it. Its pod runs the session image of that release, `ghcr.io/novibe-org/agentbox/session`, pinned by digest: Docker with git, the GitHub CLI, Node and the Dev Container CLI, built from [`images/session`](images/session). A build from this repo between releases starts the session image of the last release, whose digest `chart/values.yaml` holds; after each release the workflow opens a pull request that moves it on.
 
 ## A workspace
 

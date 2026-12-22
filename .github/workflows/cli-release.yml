@@ -117,3 +117,26 @@ jobs:
         env:
           TAG: ${{ needs.session-image.outputs.tag }}
           DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+
+  pin-session-image:
+    needs: [session-image, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          branch=session-image-$TAG
+          perl -pi -e 's|^image: .*|image: $ENV{IMAGE}|' chart/values.yaml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "Build with the session image of $TAG"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" --title "Build with the session image of $TAG" \
+            --body "Pins chart/values.yaml to the session image released with $TAG, $IMAGE, so builds between releases start it."
+        env:
+          TAG: ${{ needs.session-image.outputs.tag }}
+          IMAGE: ${{ needs.session-image.outputs.image }}
+          GH_TOKEN: ${{ github.token }}
