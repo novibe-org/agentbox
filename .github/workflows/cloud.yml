@@ -1,9 +1,6 @@
 name: cloud
 
 on:
-  push:
-    branches: [main]
-    paths: [cli/**, chart/**, lib/**, modules/**, features/hosts/**, features/step_definitions/**, features/support/**, test/sweep, .github/workflows/cloud.yml, package.json, package-lock.json]
   workflow_dispatch:
 
 concurrency:
