@@ -9,4 +9,7 @@ cp -R "$repo/src/agentbox" "$dir/.devcontainer/agentbox"
 names=
 for name; do names="$names --image-name $name"; done
 npx -y @devcontainers/cli@0.89.0 build --workspace-folder "$dir" --label org.opencontainers.image.source=https://github.com/novibe-org/agentbox $names
-docker run --rm "$1" git --version
+docker run --rm "$1" sh -ec '
+git --version
+python3 -m venv /tmp/venv && /tmp/venv/bin/pip --version
+for tool in fd file less make rg rsync tree zip; do command -v "$tool"; done'
