@@ -1,3 +1,4 @@
+image: ""
 # Git URL of the workspace repo
 repository: ""
 # Branch to check out; the repo's default when empty

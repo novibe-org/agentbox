@@ -11,11 +11,6 @@ until docker info >/dev/null 2>&1; do sleep 1; done
 iptables -t mangle -C FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null ||
   iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
 
-command -v devcontainer >/dev/null || {
-  apk add -q git github-cli nodejs npm
-  npm install -g -s @devcontainers/cli@0.89.0
-}
-
 workspace="/workspaces/$SESSION_ID"
 # The dev container works as uid 1000.
 if [ ! -d "$workspace/.git" ]; then
