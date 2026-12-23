@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const app = { id: '4242', slug: 'acme-agent', installation: 77, bot: 9001 }
-export const developer = { login: 'dev-42', token: 'gho_agentboxTestDeveloper' }
+export const developer = { login: 'dev-42', id: 42, token: 'gho_agentboxTestDeveloper' }
 const repos = ['acme/app', 'acme/billing', 'acme/workspace']
 const installedOn = ['acme/app', 'acme/workspace']
 const apiPort = 8480
@@ -52,6 +52,7 @@ export function startGitHub(address, trees) {
     pulls: () => (existsSync(pulls) ? JSON.parse(readFileSync(pulls, 'utf8')) : []),
     branches: (repo) => git(repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n'),
     author: (repo, branch) => git(repo, 'log', '-1', '--format=%an <%ae>', branch),
+    coAuthors: (repo, branch) => git(repo, 'log', '-1', '--format=%(trailers:key=Co-authored-by,valueonly)', branch),
     pusher: (repo, branch) => git(repo, 'log', '-g', '-1', '--format=%gn', branch),
     reset() {
       rmSync(pulls, { force: true })
@@ -82,6 +83,8 @@ function serve(dir, address) {
     const user = tokens.get(credential)
     const route = `${request.method} ${decodeURIComponent(pathname)}`
     if (route === `GET /users/${app.slug}[bot]`) return answer(200, { login: `${app.slug}[bot]`, id: app.bot })
+    if (route === `GET /users/${developer.login}`) return answer(200, { login: developer.login, id: developer.id })
+    if (pathname.startsWith('/users/')) return answer(404, { message: 'Not Found' })
     if (pathname.startsWith('/app')) {
       if (!isApp(credential)) return answer(401, { message: 'A JSON web token could not be decoded' })
       if (route === 'GET /app') return answer(200, { slug: app.slug })

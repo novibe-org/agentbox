@@ -1,7 +1,7 @@
 import { createSign } from 'node:crypto'
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { fail } from '../lib/process.ts'
+import { attempt, fail, onPath } from '../lib/process.ts'
 import { withCluster } from './cluster.ts'
 import { hosts } from './paths.ts'
 
@@ -48,6 +48,23 @@ export async function githubApp(): Promise<GitHubApp | undefined> {
   if (installations.length > 1) fail(`${slug} is installed on ${installations.map((i) => i.account.login).join(', ')}, and a host can use one account only`)
   const bot = await get<{ id: number }>(`/users/${encodeURIComponent(`${slug}[bot]`)}`)
   return { id, key, slug, installation: installation.id, bot: bot.id }
+}
+
+const gitHubUser = () => (onPath('git') ? attempt('git', ['config', 'github.user']).stdout : '')
+
+// The developer AGENTBOX_CO_AUTHOR or their git config names, with the address GitHub gives every account.
+export async function coAuthor(): Promise<string> {
+  const login = (process.env.AGENTBOX_CO_AUTHOR ?? gitHubUser()).trim()
+  if (!login) return ''
+  const without = (why: string) => (console.error(`${why}, so commits in this session name no co-author`), '')
+  const response = await fetch(`${api}/users/${encodeURIComponent(login)}`, {
+    headers: { accept: 'application/vnd.github+json', 'user-agent': 'agentbox' },
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => undefined)
+  if (response?.status === 404) return without(`GitHub has no user ${login}`)
+  const user = response?.ok ? ((await response.json().catch(() => undefined)) as { id?: number; login?: string } | undefined) : undefined
+  if (!Number.isInteger(user?.id) || !/^[\w-]+$/.test(user?.login ?? '')) return without(`Cannot look up ${login} on GitHub`)
+  return `${user?.login} <${user?.id}+${user?.login}@users.noreply.github.com>`
 }
 
 // Its controller only, in the namespace of the sessions' Secrets only.

@@ -42,6 +42,7 @@ spec:
             - {name: SESSION_BRANCH, value: {{ .Values.branch | quote }}}
             - {name: SESSION_AUTHORIZED_KEY, value: {{ required "authorizedKey is required" .Values.authorizedKey | quote }}}
             - {name: SESSION_GITHUB_APP, value: {{ .Values.githubApp | quote }}}
+            - {name: SESSION_CO_AUTHOR, value: {{ .Values.coAuthor | quote }}}
             - {name: SESSION_READY_MARKER, value: {{ required "readyMarker is required" .Values.readyMarker | quote }}}
             - {name: SESSION_NOT_CLONED_MARKER, value: {{ required "notClonedMarker is required" .Values.notClonedMarker | quote }}}
             - {name: SESSION_FAILED_MARKER, value: {{ required "failedMarker is required" .Values.failedMarker | quote }}}

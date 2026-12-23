@@ -4,7 +4,7 @@ import { hostName, sessionId } from '../lib/names.ts'
 import { Exit, exec, fail, run } from '../lib/process.ts'
 import { awaitSetup, discardSession, installSession, listSessionsOn, removeSessionFrom } from './chart.ts'
 import { withCluster } from './cluster.ts'
-import { hasGitHubApp } from './github.ts'
+import { coAuthor, hasGitHubApp } from './github.ts'
 import { home, hosts, sessions } from './paths.ts'
 import { writeSshConfig } from './ssh.ts'
 
@@ -70,6 +70,8 @@ export async function newSession(id: string, repo: string | undefined, host: str
   const authorizedKey = readFileSync(process.env.AGENTBOX_PUBKEY || join(home, '.ssh/id_ed25519.pub'), 'utf8').trim()
   const taken = (): never => fail(`Session ${id} already exists on ${readFileSync(record, 'utf8').trim()}`)
   if (existsSync(record)) taken()
+  const app = hasGitHubApp(m)
+  const sessionCoAuthor = app ? await coAuthor() : ''
   const refuse = (message: string): never => {
     rmSync(record, { force: true })
     return fail(message)
@@ -81,7 +83,13 @@ export async function newSession(id: string, repo: string | undefined, host: str
     } catch {
       taken()
     }
-    const installed = installSession(cluster, id, { repository: source.repository, branch: source.branch ?? '', authorizedKey, githubApp: hasGitHubApp(m) })
+    const installed = installSession(cluster, id, {
+      repository: source.repository,
+      branch: source.branch ?? '',
+      authorizedKey,
+      githubApp: app,
+      coAuthor: sessionCoAuthor,
+    })
     if (installed.outcome === 'taken') refuse(`Session ${id} already exists on ${m}`)
     if (installed.outcome === 'refused') refuse(`${m} did not take session ${id}: ${installed.reason}`)
     writeSshConfig()
