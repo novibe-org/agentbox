@@ -70,6 +70,14 @@ model {
       description 'An installation access token of the host owner\'s GitHub App with the app\'s git identity, kept as the Kubernetes Secret github-token on the host.'
       technology 'Kubernetes Secret, External Secrets Operator'
     }
+    issueWorkflow = library 'Issue workflow' {
+      description 'The reusable workflow that a labelled issue starts, called from each repo by a short workflow of its own.'
+      technology 'GitHub Actions, reusable workflow, pinned by release'
+    }
+    issueRunner = application 'Issue runner' {
+      description 'The host\'s self-hosted GitHub Actions runner for the organization, a pod per job, holding neither the Claude token nor any right on the host.'
+      technology 'Actions Runner Controller, runner scale set, a NetworkPolicy that leaves it only the internet and the Kubernetes API'
+    }
     sessionImage = library 'Session image' {
       description 'The image every session pod runs: Docker in Docker with git, the GitHub CLI, Node and the Dev Container CLI already in it.'
       technology 'OCI image on ghcr.io, from docker:dind, built with each CLI release'
@@ -116,6 +124,15 @@ model {
     }
     session -> githubToken 'mounts as an optional directory, which Kubernetes keeps current, and passes it on to its dev container'
     session -> claudeToken 'mounts as an optional directory, which Kubernetes keeps current, and passes it on to its dev container'
+    cli -> issueRunner 'installs on the host, and has the host\'s Kubernetes API accept the issue workflow from the host owner only' {
+      technology 'Helm over the SSH tunnel; Kubernetes AuthenticationConfiguration and RBAC'
+    }
+    issueRunner -> githubAppKey 'has its controller, not its job pods, register it with GitHub with'
+    issueRunner -> issueWorkflow 'runs'
+    issueWorkflow -> sessionChart 'installs, with the issue to work on'
+    issueWorkflow -> session 'starts' {
+      technology 'Helm to the host\'s Kubernetes API, with the job\'s OpenID Connect token from GitHub'
+    }
     session -> feature 'is built with, and gives the co-author that its git commit adds to'
     feature -> githubToken 'has git and the GitHub CLI read at each use'
     sessionChart -> sessionImage 'runs each session pod from, pinned by the digest of the CLI\'s release'
@@ -140,6 +157,16 @@ model {
   agentbox.session -> github 'clones the workspace repo and its repos from, and pushes to' {
     technology 'HTTPS; the workspace repo without a login on a host with a GitHub App, everything else with the GitHub App token or the shared GitHub login if there is one'
   }
+  agentbox.session -> github 'comments on the issue it was started for, and opens its draft pull request, on' {
+    technology 'GitHub REST API, with the GitHub App token'
+  }
+  agentbox.issueRunner -> github 'waits for jobs from' {
+    technology 'GitHub Actions, HTTPS long poll, outbound only'
+  }
+  agentbox.issueWorkflow -> github 'gets the job\'s signed identity from' {
+    technology 'OpenID Connect'
+  }
+  developer -> github 'labels issues on'
   agentbox.feature -> github 'has git\'s credential helper look up the repos the GitHub App is installed on' {
     technology 'GitHub REST API, with the GitHub App token'
   }

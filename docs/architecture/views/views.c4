@@ -44,6 +44,16 @@ views {
     agentbox.cli -> agentbox.session 'waits until set up, then connects'
   }
 
+  dynamic view startSessionFromIssue {
+    title 'Start a session from a labelled issue'
+    developer -> github 'puts the label novibe on issue 12 of acme/app'
+    agentbox.issueRunner -> github 'takes the job'
+    agentbox.issueRunner -> agentbox.issueWorkflow 'runs it in a new pod'
+    agentbox.issueWorkflow -> github 'gets a token signed for this job: the workflow, the event and who caused it'
+    agentbox.issueWorkflow -> agentbox.session 'starts app-12, once the host\'s Kubernetes API has checked the token'
+    agentbox.session -> github 'comments on issue 12, and later opens the draft pull request'
+  }
+
   deployment view deployment {
     title 'Deployment'
     include devMachine, hetznerCloud, hetznerCloud.server

@@ -9,6 +9,7 @@ deployment {
     node server 'Host' {
       description 'Server with its volume at /var/lib/agentbox and k3s, whose sessions are Agent Sandboxes kept by its controller and run with the RuntimeClass sysbox-runc; its Kubernetes API answers the host and its pods only, sessions keep their workspace on the server\'s volume through local-path and share its login and cache directories, except the GitHub login on a host with a GitHub App. A host on the tailnet joins it with tailscaled, whose state is on the volume, and its firewall opens no port.'
       instanceOf agentbox.session
+      instanceOf agentbox.issueRunner
       instanceOf agentbox.claudeToken
       instanceOf agentbox.githubAppKey
       instanceOf agentbox.githubToken
