@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [features-build, token-later, token-and-timed, session-creation, host-creation, listing-removal, github-app, github-login, other]
+        group: [features-build, token-later, token-and-timed, session-creation, host-creation, listing-removal, github-app, github-login, start-failure, other]
     env:
       SCENARIOS: |
         features-build: A new session opens with the workspace set up
@@ -43,6 +43,8 @@ jobs:
         github-app: A session open for longer than an hour still reaches GitHub
         github-login: A push to a repo without the GitHub App is refused, even with the developer's own login on the host
         github-login: On a host without a GitHub App, one login by hand serves every session
+        start-failure: A session from a repo that does not exist is refused
+        start-failure: A session whose image cannot be pulled is given up after 2 minutes
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

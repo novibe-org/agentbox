@@ -14,6 +14,19 @@ Given('the developer has host {string}', function (host) {
   succeeded(this.agentbox('host', 'create', host, '--provider', 'hetzner'))
 })
 
+// On CI the runner serves the session image itself, on a port of its own.
+Given("the developer has host {string}, which cannot reach the registry of agentbox's session image", function (host) {
+  succeeded(this.agentbox('host', 'create', host, '--provider', 'hetzner'))
+  spawnSync('sudo', ['k3s', 'crictl', 'rmi', this.sessionImage], { stdio: 'ignore' })
+  const port = this.sessionImage.match(/^[^/]+:(\d+)\//)?.[1] ?? '443'
+  for (const tool of ['iptables', 'ip6tables']) {
+    const rule = ['OUTPUT', '-p', 'tcp', '--dport', port, '-j', 'REJECT']
+    const blocked = spawnSync('sudo', [tool, '-I', ...rule], { encoding: 'utf8' })
+    assert.equal(blocked.status, 0, blocked.stderr)
+    this.unblock.push(() => spawnSync('sudo', [tool, '-D', ...rule]))
+  }
+})
+
 Given('the developer has session {string} on {string} with a note in its workspace', function (session, host) {
   succeeded(this.agentbox('host', 'create', host, '--provider', 'hetzner'))
   succeeded(this.agentbox('new', session, this.workspace, '--host', host))
@@ -30,6 +43,28 @@ When('the developer starts session {string} from {string} on {string}', function
   const started = Date.now()
   this.agentbox('new', session, this.workspace, '--host', host)
   this.took = Date.now() - started
+})
+
+When('the developer starts session {string} from {string}, which does not exist, on {string}', function (session, repo, host) {
+  this.agentbox('new', session, this.workspace.replace('acme/workspace', repo), '--host', host)
+})
+
+Then('the developer is told {string} could not be cloned', function (repo) {
+  assert.notEqual(this.result.status, 0)
+  assert.match(this.result.stderr, new RegExp(`${repo}\\.git could not be cloned`))
+})
+
+Then('the developer is told after 2 minutes that the session image could not be pulled', function () {
+  assert.notEqual(this.result.status, 0)
+  assert.match(this.result.stderr, /the session image could not be pulled/)
+  assert.ok(this.took >= 2 * 60e3 && this.took < 4 * 60e3, `took ${this.took / 1000} s`)
+})
+
+Then('{string} has no session {string}', function (host, session) {
+  const left = spawnSync('sudo', ['k3s', 'kubectl', 'get', 'sandbox,pod,pvc', '-o', 'name'], { encoding: 'utf8' })
+  assert.equal(left.stdout, '', `${session} is still on ${host}`)
+  this.agentbox('ls')
+  assert.doesNotMatch(this.result.stdout, new RegExp(session))
 })
 
 Then("session {string} opens with {string} checked out by the workspace's setup", function (session, _project) {
