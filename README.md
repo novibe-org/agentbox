@@ -6,7 +6,7 @@ One container per coding-agent session, on a host of your own, built with the [D
 
 agentbox is three things:
 
-- **A devcontainer Feature**, `ghcr.io/novibe-org/agentbox/agentbox`: sshd, helix, yazi, lazygit, delta, ripgrep, Cloudflare's [security-audit](https://github.com/cloudflare/security-audit-skill) skill, and the mounts that share session state across containers.
+- **A devcontainer Feature**, `ghcr.io/novibe-org/agentbox/agentbox`: sshd, helix, yazi, lazygit, delta, ripgrep, fd, Python, make and other command-line tools, Cloudflare's [security-audit](https://github.com/cloudflare/security-audit-skill) skill, and the mounts that share session state across containers.
 - **A CLI**, `agentbox`, that creates hosts and creates, opens, lists and deletes sessions from your machine.
 - **A Helm chart** for one session: an [Agent Sandbox](https://github.com/kubernetes-sigs/agent-sandbox) on the host's [k3s](https://k3s.io), a pod with its own volume that runs with [Sysbox](https://github.com/nestybox/sysbox), has its own Docker, and sets its session up whether your machine stays connected or not.
 

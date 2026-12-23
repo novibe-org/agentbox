@@ -14,8 +14,11 @@ SECURITY_AUDIT=c1c8a8c1471069fb0e188eeaff69b8e8db6564a8
 
 apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-  ca-certificates curl git openssh-server ripgrep unzip xz-utils >/dev/null
+  ca-certificates curl fd-find file git less make openssh-server python3 python3-pip python3-venv \
+  ripgrep rsync tree unzip xz-utils zip >/dev/null
 rm -rf /var/lib/apt/lists/*
+# Debian and Ubuntu call it fdfind, as another package has fd.
+ln -sf "$(command -v fdfind)" "$BIN/fd"
 
 curl -LsSf "https://github.com/jesseduffield/lazygit/releases/download/v$LAZYGIT/lazygit_${LAZYGIT}_linux_x86_64.tar.gz" | tar -xz -C "$BIN" lazygit
 curl -LsSf "https://github.com/dandavison/delta/releases/download/$DELTA/delta-$DELTA-x86_64-unknown-linux-musl.tar.gz" | tar -xz -C "$BIN" --strip-components=1 "delta-$DELTA-x86_64-unknown-linux-musl/delta"
