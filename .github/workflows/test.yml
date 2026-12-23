@@ -59,11 +59,12 @@ jobs:
       - run: helm version --short && kubectl version --client
       - run: |
           if [ "$FEATURES" = other ]; then
-            set -- $(ls features/*/*.feature | grep -v -e features/sessions/creation.feature -e features/sessions/claude-login.feature)
+            AGENTBOX_TEST_FEATURES=$(ls features/*/*.feature | grep -v -e features/sessions/creation.feature -e features/sessions/claude-login.feature | xargs)
           else
-            set -- "features/$FEATURES.feature"
+            AGENTBOX_TEST_FEATURES=features/$FEATURES.feature
           fi
-          npm test -- "$@"
+          export AGENTBOX_TEST_FEATURES
+          npm test
         env:
           AGENTBOX_E2E: "1"
           FEATURES: ${{ matrix.features }}
