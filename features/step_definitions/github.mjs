@@ -73,6 +73,11 @@ Given('developer {string} started session {string} on {string}', function (login
   startSession(this, session, host)
 })
 
+Given("the developer's git config names GitHub user {string}", function (login) {
+  succeeded(spawnSync('git', ['config', '--global', 'github.user', login], { encoding: 'utf8' }))
+  this.unblock.push(() => spawnSync('git', ['config', '--global', '--unset', 'github.user']))
+})
+
 When('the developer starts session {string} on {string} with co-author {string}, whom GitHub does not know', function (session, host, login) {
   this.env.AGENTBOX_CO_AUTHOR = login
   startSession(this, session, host)

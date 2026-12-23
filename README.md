@@ -190,7 +190,7 @@ agentbox rm fix-login
 | `AGENTBOX_MACHINE` |                           | SSH host for sessions created without `--host`                           |
 | `AGENTBOX_REPO`    | this directory's `origin` | Workspace repo for `new`: a git URL, `owner/name` or `owner/name@branch` |
 | `AGENTBOX_PUBKEY`  | `~/.ssh/id_ed25519.pub`   | Public key authorized in each new session                                |
-| `AGENTBOX_CO_AUTHOR` |                         | Your GitHub name, added as co-author to each commit in new sessions on a host with a [GitHub App](#github-with-your-github-app) |
+| `AGENTBOX_CO_AUTHOR` | `github.user` in your git config | Your GitHub name, added as co-author to each commit in new sessions on a host with a [GitHub App](#github-with-your-github-app) |
 | `HCLOUD_TOKEN`     |                           | API token of the Hetzner project hosts are created in                    |
 | `TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_OAUTH_CLIENT_SECRET` | | OAuth client of the tailnet that `--tailnet` hosts join |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | | GitHub App that `host create` gives the host |
@@ -238,7 +238,7 @@ The key stays on the host, as the Kubernetes Secret `github-app`, which no sessi
 
 On such a host your own GitHub login is not mounted into sessions and your SSH agent is not forwarded, so an agent cannot push as you. You still open sessions with your SSH key as before. A workspace repo has to be public for now, as the host clones it without the app. Without a GitHub App, a host works with your login, as above.
 
-To appear on the work you ask for, set `AGENTBOX_CO_AUTHOR` to your GitHub name where you run `agentbox new`. Each `git commit` with a message in the session then ends with a `Co-authored-by` line with your name and your GitHub `noreply` address, never your own. Merges, reverts and messages you write in an editor do not get it.
+To appear on the work you ask for, give your git config your GitHub name with `git config --global github.user <name>`. `AGENTBOX_CO_AUTHOR` names someone else for the sessions you start with it, or no one when it is empty. Each `git commit` with a message in the session then ends with a `Co-authored-by` line with your name and your GitHub `noreply` address, never your own. Merges, reverts and messages you write in an editor do not get it.
 
 ## cmux
 

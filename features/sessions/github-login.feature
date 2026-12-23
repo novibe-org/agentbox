@@ -56,6 +56,12 @@ Feature: GitHub login
     When the agent in "fix-login" commits a fix to "acme/app" and opens a pull request
     Then the commit in it is authored by "acme-agent", with "dev-42" as co-author
 
+  Scenario: Without a co-author set, the GitHub user in the developer's git config is used
+    Given the developer has host "devbox" with their GitHub App "acme-agent", installed on "acme/app"
+    And the developer's git config names GitHub user "dev-42"
+    When the agent in session "fix-login" on "devbox" commits a fix to "acme/app" and opens a pull request
+    Then the commit in it is authored by "acme-agent", with "dev-42" as co-author
+
   Scenario: A co-author GitHub does not know is left out, with a warning
     Given the developer has host "devbox" with their GitHub App "acme-agent", installed on "acme/app"
     When the developer starts session "fix-login" on "devbox" with co-author "dev-24", whom GitHub does not know

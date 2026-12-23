@@ -44,6 +44,7 @@ jobs:
         github-login: A push to a repo without the GitHub App is refused, even with the developer's own login on the host
         github-login: On a host without a GitHub App, one login by hand serves every session
         co-author: The developer who started a session is co-author of its commits
+        co-author: Without a co-author set, the GitHub user in the developer's git config is used
         co-author: A co-author GitHub does not know is left out, with a warning
         start-failure: A session from a repo that does not exist is refused
         start-failure: A session whose image cannot be pulled is given up after 2 minutes
