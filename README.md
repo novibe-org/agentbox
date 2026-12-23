@@ -179,7 +179,7 @@ agentbox ls
 agentbox rm fix-login
 ```
 
-`agentbox new` installs the session's chart on the host, records its host in `~/.agentbox/sessions/<id>`, and opens the session once it is set up; a failed setup is shown with its reason. The pod sets itself up whatever happens to your machine meanwhile. A session id is unique across your hosts. `open`, `rm` and `<id>.agentbox` find the session by its record; `<id>.agentbox` goes straight into the session's dev container, through `kubectl exec` on the host.
+`agentbox new` installs the session's chart on the host, records its host in `~/.agentbox/sessions/<id>`, and opens the session once it is set up; a failed setup is shown with its reason. A session whose workspace repo cannot be cloned, or whose image cannot be pulled for 2 minutes, is removed again, so you can start it anew under the same id. The pod sets itself up whatever happens to your machine meanwhile. A session id is unique across your hosts. `open`, `rm` and `<id>.agentbox` find the session by its record; `<id>.agentbox` goes straight into the session's dev container, through `kubectl exec` on the host.
 
 `open` uses [cmux](https://cmux.dev) when run inside it, plain `ssh` otherwise.
 

@@ -11,8 +11,10 @@ import type { Cluster } from './cluster.ts'
 
 // The session's pod marks its setup here; the CLI and the pod's readiness probe read them.
 const readyMarker = '/run/agentbox-ready'
+const notClonedMarker = '/run/agentbox-not-cloned'
 const failedMarker = '/run/agentbox-failed'
 const setupCheckMs = 3000
+const imagePullMs = 2 * 60 * 1000
 
 export type SessionValues = { repository: string; branch: string; authorizedKey: string; githubApp: boolean }
 export type Installed = { outcome: 'installed' } | { outcome: 'taken' } | { outcome: 'refused'; reason: string }
@@ -35,7 +37,7 @@ function withChart<T>(work: (dir: string) => T): T {
 export function installSession(cluster: Cluster, id: string, values: SessionValues): Installed {
   const installed = withChart((dir) => {
     const valuesFile = join(dir, 'values.json')
-    writeFileSync(valuesFile, JSON.stringify({ ...values, readyMarker, failedMarker }))
+    writeFileSync(valuesFile, JSON.stringify({ ...values, readyMarker, notClonedMarker, failedMarker }))
     return cluster.attempt('helm', ['install', id, dir, '-f', valuesFile])
   })
   if (installed.status === 0) return { outcome: 'installed' }
@@ -43,11 +45,32 @@ export function installSession(cluster: Cluster, id: string, values: SessionValu
   return { outcome: 'refused', reason: installed.stderr.trim() }
 }
 
-export async function awaitSetup(cluster: Cluster, id: string): Promise<void> {
+type ContainerStatus = { ready: boolean; state?: { waiting?: { reason?: string; message?: string } } }
+export type SetUp = { outcome: 'ready' } | { outcome: 'not cloned' | 'image not pulled'; reason: string }
+
+const pullFailures = ['ErrImagePull', 'ImagePullBackOff']
+
+// What git and the registry say comes from other machines, so it must not control the developer's terminal.
+const printable = (text: string) => text.replace(/[^\P{Cc}\n\t]/gu, '').trim()
+
+export async function awaitSetup(cluster: Cluster, id: string): Promise<SetUp> {
+  let failingSince: number | undefined
   for (;;) {
     await sleep(setupCheckMs)
-    const ready = cluster.attempt('kubectl', ['get', 'pod', id, '-o', 'jsonpath={.status.containerStatuses[0].ready}'])
-    if (ready.status === 0 && ready.stdout.trim() === 'true') return
+    const pod = cluster.attempt('kubectl', ['get', 'pod', id, '-o', 'jsonpath={.status.containerStatuses[0]}'])
+    const container = pod.status === 0 && pod.stdout ? (JSON.parse(pod.stdout) as ContainerStatus) : undefined
+    if (container?.ready) return { outcome: 'ready' }
+    const waiting = container?.state?.waiting
+    if (waiting && pullFailures.includes(waiting.reason ?? '')) {
+      failingSince ??= Date.now()
+      if (Date.now() - failingSince >= imagePullMs) {
+        return { outcome: 'image not pulled', reason: printable(waiting.message ?? '') }
+      }
+      continue
+    }
+    failingSince = undefined
+    const notCloned = cluster.attempt('kubectl', ['exec', id, '--', 'cat', notClonedMarker])
+    if (notCloned.status === 0) return { outcome: 'not cloned', reason: printable(notCloned.stdout) }
     const failed = cluster.attempt('kubectl', ['exec', id, '--', 'cat', failedMarker])
     if (failed.status === 0) fail(`The setup of ${id} failed:\n${failed.stdout.trim()}`)
   }
@@ -63,6 +86,11 @@ export function listSessionsOn(cluster: Cluster): ListedSession[] {
     id: metadata.name,
     state: status.containerStatuses?.[0]?.ready ? 'running' : status.phase.toLowerCase(),
   }))
+}
+
+// Returns once the session's pod and volume are gone too, so its id can be used again.
+export function discardSession(cluster: Cluster, id: string): void {
+  cluster.run('helm', ['uninstall', id, '--cascade', 'foreground', '--wait'])
 }
 
 // Lists, inside the dev container, each repo of the workspace with work not yet pushed.

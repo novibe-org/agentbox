@@ -15,9 +15,12 @@ workspace="/workspaces/$SESSION_ID"
 # The dev container works as uid 1000.
 if [ ! -d "$workspace/.git" ]; then
   # A private repo clones with the GitHub login every session shares, when there is one.
-  GH_CONFIG_DIR=/var/lib/agentbox/gh GIT_TERMINAL_PROMPT=0 git \
+  if ! reason=$(GH_CONFIG_DIR=/var/lib/agentbox/gh GIT_TERMINAL_PROMPT=0 git \
     -c credential.https://github.com.helper= -c 'credential.https://github.com.helper=!gh auth git-credential' \
-    clone -q ${SESSION_BRANCH:+-b "$SESSION_BRANCH"} -- "$SESSION_REPOSITORY" "$workspace"
+    clone -q ${SESSION_BRANCH:+-b "$SESSION_BRANCH"} -- "$SESSION_REPOSITORY" "$workspace" 2>&1); then
+    printf '%s\n' "$reason" | tee "$SESSION_NOT_CLONED_MARKER"
+    wait
+  fi
   chown -R 1000:1000 "$workspace"
 fi
 # A failed setup keeps the pod up with its reason, so it can be read instead of restarting.
