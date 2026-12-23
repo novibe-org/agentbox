@@ -116,7 +116,7 @@ model {
     }
     session -> githubToken 'mounts as an optional directory, which Kubernetes keeps current, and passes it on to its dev container'
     session -> claudeToken 'mounts as an optional directory, which Kubernetes keeps current, and passes it on to its dev container'
-    session -> feature 'is built with, and gives the co-author its git adds to each commit to'
+    session -> feature 'is built with, and gives the co-author that its git commit adds to'
     feature -> githubToken 'has git and the GitHub CLI read at each use'
     sessionChart -> sessionImage 'runs each session pod from, pinned by the digest of the CLI\'s release'
     session -> standardImage 'runs the dev container from, for a workspace that names it, building nothing'
