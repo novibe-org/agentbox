@@ -3,7 +3,7 @@ name: cli release
 on:
   push:
     branches: [main]
-    paths: [cli/**, chart/**, lib/**, modules/**, images/session/**, package.json, package-lock.json]
+    paths: [cli/**, chart/**, lib/**, modules/**, images/session/**, package.json, package-lock.json, .github/workflows/cli-release.yml]
 
 jobs:
   session-image:
@@ -39,7 +39,7 @@ jobs:
   release:
     needs: session-image
     if: needs.session-image.outputs.new == 'true'
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
@@ -59,8 +59,16 @@ jobs:
           for target in darwin-arm64 darwin-x64 linux-x64; do
             npx bun build cli/main.ts --compile --target="bun-$target" --outfile "dist/agentbox-$target"
           done
-          codesign --force --sign - dist/agentbox-darwin-arm64 dist/agentbox-darwin-x64
-          dist/agentbox-darwin-arm64 --version
+          dist/agentbox-linux-x64 --version
+      # macOS starts signed binaries only; rcodesign signs them as Apple's codesign does, without a Mac.
+      - run: |
+          curl -LsSfo "$RUNNER_TEMP/rcodesign.tar.gz" "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/$VERSION/apple-codesign-$VERSION-x86_64-unknown-linux-musl.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/rcodesign.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/rcodesign.tar.gz" -C "$RUNNER_TEMP" --strip-components=1
+          for arch in arm64 x64; do "$RUNNER_TEMP/rcodesign" sign "dist/agentbox-darwin-$arch"; done
+        env:
+          VERSION: 0.29.0
+          SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
       - run: gh release create "$TAG" dist/agentbox-* --target "$GITHUB_SHA" --title "$TAG" --generate-notes
         env:
           TAG: ${{ needs.session-image.outputs.tag }}
