@@ -240,6 +240,16 @@ On such a host your own GitHub login is not mounted into sessions and your SSH a
 
 To appear on the work you ask for, give your git config your GitHub name with `git config --global github.user <name>`. `AGENTBOX_CO_AUTHOR` names someone else for the sessions you start with it, or no one when it is empty. Each `git commit` with a message in the session then ends with a `Co-authored-by` line with your name and your GitHub `noreply` address, never your own. Merges, reverts and messages you write in an editor do not get it.
 
+## NoVibe on a labelled issue
+
+In this repo, the label `novibe` on an issue starts [NoVibe](https://novibe.org) on it, without a session: the workflow [`novibe.yml`](.github/workflows/novibe.yml) comments with a link to its run, writes a Gherkin spec for the issue and opens it as a draft pull request with the assumptions it made. Only someone with write access can start it. Read an issue before you label it: Claude works from its title and text, whoever wrote them.
+
+It needs, once:
+
+- the repo secret `CLAUDE_CODE_OAUTH_TOKEN`, from `claude setup-token`
+- the label `novibe`
+- **Allow GitHub Actions to create and approve pull requests**, under Settings > Actions > General
+
 ## cmux
 
 cmux opens links clicked in the terminal in its own browser. To open them in your Mac's browser instead, while keeping the session's forwarded dev servers in cmux, add this to `~/.config/cmux/cmux.json` and reload with ⌘⇧,:

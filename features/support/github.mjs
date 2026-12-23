@@ -1,6 +1,6 @@
 // Stands in for GitHub: git over HTTPS and the REST API, as github.com and api.github.com, for the
 // GitHub App "acme-agent", installed on acme/app and acme/workspace but not on acme/billing, and for
-// the developer "dev-42", who can reach every repo. The scenarios block on their commands, so it runs
+// the developer "dev-42", who can reach every repo, and for a workflow run on acme/app. The scenarios block on their commands, so it runs
 // in a process of its own.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createVerify, generateKeyPairSync, randomBytes } from 'node:crypto'
@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 
 export const app = { id: '4242', slug: 'acme-agent', installation: 77, bot: 9001 }
 export const developer = { login: 'dev-42', id: 42, token: 'gho_agentboxTestDeveloper' }
+export const run = { login: 'github-actions[bot]', token: 'ghs_agentboxTestRun' }
 const repos = ['acme/app', 'acme/billing', 'acme/workspace']
 const installedOn = ['acme/app', 'acme/workspace']
 const apiPort = 8480
@@ -44,18 +45,23 @@ export function startGitHub(address, trees) {
 
   const git = (repo, ...args) => execFileSync('git', ['-C', join(dir, `${repo}.git`), ...args], { encoding: 'utf8' }).trim()
   const pulls = join(dir, 'pulls.json')
+  const comments = join(dir, 'comments.json')
   return {
     address,
     api: `http://${address}:${apiPort}`,
     certificate: readFileSync(join(dir, 'tls.crt'), 'utf8'),
     privateKey,
     pulls: () => (existsSync(pulls) ? JSON.parse(readFileSync(pulls, 'utf8')) : []),
+    comments: () => (existsSync(comments) ? JSON.parse(readFileSync(comments, 'utf8')) : []),
+    remote: (repo) => join(dir, `${repo}.git`),
+    changes: (repo, branch) => git(repo, 'diff', '--name-only', `main...${branch}`).split('\n'),
     branches: (repo) => git(repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n'),
     author: (repo, branch) => git(repo, 'log', '-1', '--format=%an <%ae>', branch),
     coAuthors: (repo, branch) => git(repo, 'log', '-1', '--format=%(trailers:key=Co-authored-by,valueonly)', branch),
     pusher: (repo, branch) => git(repo, 'log', '-g', '-1', '--format=%gn', branch),
     reset() {
       rmSync(pulls, { force: true })
+      rmSync(comments, { force: true })
       for (const repo of repos) for (const branch of this.branches(repo)) if (branch !== 'main') git(repo, 'branch', '-q', '-D', branch)
     },
     stop() {
@@ -66,7 +72,10 @@ export function startGitHub(address, trees) {
 }
 
 function serve(dir, address) {
-  const tokens = new Map([[developer.token, { login: developer.login, repos }]])
+  const tokens = new Map([
+    [developer.token, { login: developer.login, repos }],
+    [run.token, { login: run.login, repos: ['acme/app'] }],
+  ])
   const publicKey = readFileSync(join(dir, 'app.pub'), 'utf8')
 
   function isApp(jwt = '') {
@@ -110,9 +119,18 @@ function serve(dir, address) {
     if (repo && user.repos.includes(repo)) {
       const file = join(dir, 'pulls.json')
       const pulls = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
-      const pull = { number: pulls.length + 1, repo, head: JSON.parse(body).head, user: { login: user.login } }
+      const { head, base, draft, body: text } = JSON.parse(body)
+      const pull = { number: pulls.length + 1, repo, head, base, draft, body: text, user: { login: user.login } }
       writeFileSync(file, JSON.stringify([...pulls, pull]))
       return answer(201, pull)
+    }
+    const [, commented, issue] = route.match(/^POST \/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/) ?? []
+    if (commented && user.repos.includes(commented)) {
+      const file = join(dir, 'comments.json')
+      const comments = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
+      const comment = { issue: `${commented}#${issue}`, body: JSON.parse(body).body, at: Date.now() }
+      writeFileSync(file, JSON.stringify([...comments, comment]))
+      return answer(201, comment)
     }
     answer(404, { message: 'Not Found' })
   }
