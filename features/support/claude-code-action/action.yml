@@ -15,10 +15,10 @@ runs:
   steps:
     - id: answer
       shell: bash
-      env:
-        PROMPT: ${{ inputs.prompt }}
       run: |
-        grep -q 'Export orders as CSV' <<<"$PROMPT"
-        mkdir -p features/orders
+        grep -q 'Export orders as CSV' issue.md
+        if grep -q 'hidden from the developer' issue.md; then exit 1; fi
+        mkdir -p features/orders features/support
+        echo 'throw new Error("not a spec")' > features/support/world.mjs
         printf '@id:order-export\nFeature: Export orders as CSV\n' > features/orders/export.feature
         echo 'structured_output={"assumptions":["The export holds the orders of one month."]}' >> "$GITHUB_OUTPUT"

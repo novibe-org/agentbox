@@ -34,7 +34,7 @@ function label(world, issue, name, login) {
 }
 
 Given('"acme\\/app" has issue {int} {string}', function (number, title) {
-  this.issues = { [number]: { number, title, body: 'Our accountant needs the orders in a spreadsheet.' } }
+  this.issues = { [number]: { number, title, body: 'Our accountant needs the orders in a spreadsheet.\n<!-- hidden from the developer -->' } }
 })
 
 When('developer {string} puts the label {string} on issue {int}', function (login, name, issue) {

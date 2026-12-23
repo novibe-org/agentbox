@@ -242,7 +242,7 @@ To appear on the work you ask for, give your git config your GitHub name with `g
 
 ## NoVibe on a labelled issue
 
-In this repo, the label `novibe` on an issue starts [NoVibe](https://novibe.org) on it, without a session: the workflow [`novibe.yml`](.github/workflows/novibe.yml) comments with a link to its run, writes a Gherkin spec for the issue and opens it as a draft pull request with the assumptions it made. Only someone with write access can start it. Read an issue before you label it: Claude works from its title and text, whoever wrote them.
+In this repo, the label `novibe` on an issue starts [NoVibe](https://novibe.org) on it, without a session: the workflow [`novibe.yml`](.github/workflows/novibe.yml) comments with a link to its run, writes a Gherkin spec for the issue and opens it as a draft pull request with the assumptions it made. Only someone with write access can start it. Read an issue before you label it: Claude works from its title and text, whoever wrote them. HTML comments are left out, but other Markdown can hide text too, so look at the source of a stranger's issue.
 
 It needs, once:
 
