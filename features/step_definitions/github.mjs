@@ -68,6 +68,31 @@ Given('session {string} runs on {string} from "acme\\/workspace"', function (ses
   startSession(this, session, host)
 })
 
+Given('developer {string} started session {string} on {string}', function (login, session, host) {
+  this.env.AGENTBOX_CO_AUTHOR = login
+  startSession(this, session, host)
+})
+
+When('the developer starts session {string} on {string} with co-author {string}, whom GitHub does not know', function (session, host, login) {
+  this.env.AGENTBOX_CO_AUTHOR = login
+  startSession(this, session, host)
+  this.started = this.result
+})
+
+Then('the developer is warned that GitHub has no user {string}', function (login) {
+  assert.match(this.started.stderr, new RegExp(`GitHub has no user ${login}`))
+})
+
+Then('a commit in {string} has no co-author', function (session) {
+  const commit = `cd /workspaces/${session}/projects/app && git commit -q --allow-empty -m 'Fix login' && git log -1 --format=%B`
+  assert.equal(succeeded(this.ssh(`${session}.agentbox`, commit)).stdout.trim(), 'Fix login')
+})
+
+Then('the commit in it is authored by "acme-agent", with {string} as co-author', function (login) {
+  assert.equal(this.github.author('acme/app', fix), 'acme-agent[bot] <9001+acme-agent[bot]@users.noreply.github.com>')
+  assert.equal(this.github.coAuthors('acme/app', fix), `${login} <42+${login}@users.noreply.github.com>`)
+})
+
 // Three hours see at least two tokens end. The host's renewal is sped up instead of waited for, and
 // each token the session had is ended once the session has the next one.
 Given('session {string} on {string} has been open for 3 hours', function (session, host) {
