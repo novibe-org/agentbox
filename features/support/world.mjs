@@ -17,6 +17,8 @@ const cloud = process.env.AGENTBOX_CLOUD === '1'
 const origin = (address) => `git://${address}`
 const runner = execFileSync('hostname', ['-I'], { encoding: 'utf8' }).split(' ')[0]
 const testHosts = join(tmpdir(), 'agentbox-test-hosts')
+const standardImage = process.env.AGENTBOX_TEST_STANDARD_IMAGE
+const sessionImage = readFileSync(join(repo, 'chart/values.yaml'), 'utf8').match(/^image: (.+)$/m)[1]
 let agent
 let daemon
 let github
@@ -50,6 +52,13 @@ BeforeAll(() => {
     '.gitignore': 'projects/\n',
   })
   if (!cloud) github = startGitHub(runner, join(fixtures, 'tree'))
+  if (standardImage) {
+    repository('acme/standard-workspace', {
+      '.devcontainer/devcontainer.json': JSON.stringify({ image: standardImage, postCreateCommand: 'bash .devcontainer/setup.sh' }, null, 2),
+      '.devcontainer/setup.sh': `[ -d projects/app/.git ] || git clone -q "$(git remote get-url origin | sed 's|/standard-workspace.git$|/app.git|')" projects/app\n`,
+      '.gitignore': 'projects/\n',
+    })
+  }
   execFileSync('sudo', ['chown', '-R', '1000:1000', fixtures])
   if (!cloud) daemon = spawn('git', ['daemon', '--reuseaddr', '--export-all', `--base-path=${fixtures}`, fixtures], { stdio: 'ignore' })
 })
@@ -80,6 +89,7 @@ function reset() {
     spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'sandbox', '--all', '--wait=true'], { stdio: 'ignore' })
     spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'externalsecret,githubaccesstoken', '--all', '--wait=true'], { stdio: 'ignore' })
     execFileSync('sudo', ['k3s', 'kubectl', 'delete', 'pod,pvc,configmap,secret', '--all', '--wait=true'], { stdio: 'ignore' })
+    spawnSync('sudo', ['k3s', 'crictl', 'rmi', sessionImage], { stdio: 'ignore' })
   }
   spawnSync('sudo', ['rm', '-f', '/var/lib/agentbox/claude/.credentials.json', '/var/lib/agentbox/gh/hosts.yml', '/var/lib/agentbox/git/config'])
   github?.reset()
@@ -119,6 +129,7 @@ class World {
   constructor() {
     this.workspace = `${origin(runner)}/acme/workspace.git`
     this.app = `${origin(runner)}/acme/app.git`
+    this.standardWorkspace = standardImage && `${origin(runner)}/acme/standard-workspace.git`
     this.cloud = cloud
     this.unblock = []
     this.github = github

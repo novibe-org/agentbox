@@ -1,0 +1,10 @@
+{
+  "image": "node:22-bookworm-slim",
+  "features": {
+    "ghcr.io/anthropics/devcontainer-features/claude-code:1": {},
+    "ghcr.io/devcontainers/features/github-cli:1": {},
+    "./agentbox": {}
+  },
+  "remoteUser": "node",
+  "updateRemoteUserUID": false
+}

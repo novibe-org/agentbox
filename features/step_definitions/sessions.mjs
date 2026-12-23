@@ -17,8 +17,15 @@ Given('the developer has session {string} on {string} with a note in its workspa
   assert.equal(note.status, 0, note.stderr)
 })
 
+Given("{string} uses agentbox's standard dev container", function (_workspace) {
+  assert.ok(this.standardWorkspace, 'Set AGENTBOX_TEST_STANDARD_IMAGE to the standard dev container built in this run')
+  this.workspace = this.standardWorkspace
+})
+
 When('the developer starts session {string} from {string} on {string}', function (session, _workspace, host) {
+  const started = Date.now()
   this.agentbox('new', session, this.workspace, '--host', host)
+  this.took = Date.now() - started
 })
 
 Then("session {string} opens with {string} checked out by the workspace's setup", function (session, _project) {
@@ -33,6 +40,14 @@ Then("session {string} opens from a terminal app that runs ssh without the devel
   const opened = spawnSync('ssh', [`${session}.agentbox`, 'echo opened'], { env: { ...this.env, PATH: '/usr/bin:/bin' }, encoding: 'utf8', input: '' })
   assert.equal(opened.status, 0, opened.stderr)
   assert.equal(opened.stdout.trim(), 'opened')
+})
+
+Then('session {string} opens within a minute', function (session) {
+  succeeded(this.result)
+  console.error(`${session} opened in ${Math.round(this.took / 1000)}s`)
+  assert.ok(this.took <= 60_000, `${session} took ${Math.round(this.took / 1000)}s`)
+  const opened = this.ssh(`${session}.agentbox`, 'echo opened')
+  assert.equal(opened.stdout.trim(), 'opened', opened.stderr)
 })
 
 Then('the developer is told session {string} already exists on {string}', function (session, host) {
