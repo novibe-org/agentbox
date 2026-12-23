@@ -50,12 +50,17 @@ Feature: GitHub login
     When the developer starts session "fix-login" from "acme/workspace" on "devbox"
     Then session "fix-login" opens with "acme/app" checked out by the workspace's setup
 
-  @backlog
   Scenario: The developer who started a session is co-author of its commits
     Given the developer has host "devbox" with their GitHub App "acme-agent", installed on "acme/app"
     And developer "dev-42" started session "fix-login" on "devbox"
     When the agent in "fix-login" commits a fix to "acme/app" and opens a pull request
     Then the commit in it is authored by "acme-agent", with "dev-42" as co-author
+
+  Scenario: A co-author GitHub does not know is left out, with a warning
+    Given the developer has host "devbox" with their GitHub App "acme-agent", installed on "acme/app"
+    When the developer starts session "fix-login" on "devbox" with co-author "dev-24", whom GitHub does not know
+    Then the developer is warned that GitHub has no user "dev-24"
+    And a commit in "fix-login" has no co-author
 
   @backlog
   Scenario: A session started on someone else's behalf names that person as co-author
