@@ -22,7 +22,7 @@ model {
   }
 
   github = external 'GitHub' {
-    description 'Hosts the workspace repo, the repos it clones, and agentbox\'s releases.'
+    description 'Hosts the workspace repo, the repos it clones, and agentbox\'s releases and images.'
   }
 
   agentbox = system 'agentbox' {
@@ -62,6 +62,14 @@ model {
       description 'The host owner\'s token from claude setup-token, kept as the Kubernetes Secret claude-token on the host.'
       technology 'Kubernetes Secret, encrypted at rest by k3s on hosts created since this slice'
     }
+    sessionImage = library 'Session image' {
+      description 'The image every session pod runs: Docker in Docker with git, the GitHub CLI, Node and the Dev Container CLI already in it.'
+      technology 'OCI image on ghcr.io, from docker:dind, built with each CLI release'
+    }
+    standardImage = library 'Standard dev container' {
+      description 'The dev container image a workspace can name instead of its own image and Features.'
+      technology 'OCI image on ghcr.io, built with the Dev Container CLI and released with the Feature under its version'
+    }
     feature = library 'Feature' {
       description 'The devcontainer Feature ghcr.io/novibe-org/agentbox/agentbox.'
       technology 'git over HTTPS for GitHub, with the GitHub CLI\'s credential helper'
@@ -91,6 +99,9 @@ model {
     }
     session -> claudeToken 'mounts as an optional directory, which Kubernetes keeps current, and passes it on to its dev container'
     session -> feature 'is built with'
+    sessionChart -> sessionImage 'runs each session pod from, pinned by the digest of the CLI\'s release'
+    session -> standardImage 'runs the dev container from, for a workspace that names it, building nothing'
+    standardImage -> feature 'is built with, beside the Features of Claude Code and the GitHub CLI'
     feature -> claudeToken 'has Claude Code read at each start, ahead of the login in the shared Claude directory'
   }
 
@@ -103,6 +114,9 @@ model {
   }
   agentbox.hetznerModule -> tailscale 'joins a running host to the tailnet with the auth key' {
     technology 'remote-exec over SSH, tailscaled'
+  }
+  agentbox.session -> github 'pulls the session image and the standard dev container from' {
+    technology 'ghcr.io, public, without credentials'
   }
   agentbox.session -> github 'clones the workspace repo and its repos from, and pushes to' {
     technology 'HTTPS, the shared GitHub login if there is one'
