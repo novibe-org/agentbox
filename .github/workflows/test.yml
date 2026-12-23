@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   module:
     runs-on: ubuntu-latest
@@ -17,8 +20,29 @@ jobs:
       - run: for m in modules/*/; do tofu -chdir="$m" init -backend=false && tofu -chdir="$m" validate; done
 
   spec:
+    name: spec (${{ matrix.group }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [features-build, token-later, token-and-timed, session-creation, host-creation, listing-removal, github-app, github-login, other]
+    env:
+      SCENARIOS: |
+        features-build: A new session opens with the workspace set up
+        token-later: A host created without a token gets the developer's Claude token
+        token-and-timed: A session on a host with the developer's Claude token runs Claude without a login
+        token-and-timed: A session from a workspace on agentbox's standard image is ready within a minute
+        session-creation: A session id that is taken is refused
+        session-creation: A session opens from an app that does not have agentbox on its PATH
+        host-creation: A new host on Hetzner runs sessions
+        host-creation: A host name that is taken is refused
+        listing-removal: A host that does not answer hides no other host's sessions
+        listing-removal: A session that lost its container keeps its work
+        github-app: An agent's pull request comes from the developer's GitHub App
+        github-app: A session open for longer than an hour still reaches GitHub
+        github-login: A push to a repo without the GitHub App is refused, even with the developer's own login on the host
+        github-login: On a host without a GitHub App, one login by hand serves every session
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -52,6 +76,14 @@ jobs:
           echo "AGENTBOX_TEST_STANDARD_IMAGE=$runner:5000/agentbox/devcontainer:ci" >> "$GITHUB_ENV"
       - run: npm run build
       - run: helm version --short && kubectl version --client
-      - run: npm test
+      - run: |
+          names() { printf '%s' "$SCENARIOS" | sed -n "s/^$1: //p" | paste -sd '|' -; }
+          if [ "$GROUP" = other ]; then
+            name="^(?!($(names '[^:]*'))$)"
+          else
+            name="^($(names "$GROUP"))$"
+          fi
+          npm test -- --name "$name"
         env:
           AGENTBOX_E2E: "1"
+          GROUP: ${{ matrix.group }}

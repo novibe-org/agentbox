@@ -37,7 +37,7 @@ BeforeAll(() => {
 
   repository('acme/app', { 'README.md': '# acme app\n' })
   repository('acme/billing', { 'README.md': '# acme billing\n' })
-  repository('acme/workspace', {
+  repository(standardImage ? 'acme/features-workspace' : 'acme/workspace', {
     '.devcontainer/devcontainer.json': JSON.stringify(
       {
         image: 'node:22-bookworm-slim',
@@ -48,17 +48,17 @@ BeforeAll(() => {
       null,
       2,
     ),
-    '.devcontainer/setup.sh': `[ -d projects/app/.git ] || git clone -q "$(git remote get-url origin | sed 's|/workspace.git$|/app.git|')" projects/app\n`,
+    '.devcontainer/setup.sh': `[ -d projects/app/.git ] || git clone -q "$(git remote get-url origin | sed 's|/[^/]*\\.git$|/app.git|')" projects/app\n`,
     '.gitignore': 'projects/\n',
   })
-  if (!cloud) github = startGitHub(runner, join(fixtures, 'tree'))
   if (standardImage) {
-    repository('acme/standard-workspace', {
+    repository('acme/workspace', {
       '.devcontainer/devcontainer.json': JSON.stringify({ image: standardImage, postCreateCommand: 'bash .devcontainer/setup.sh' }, null, 2),
-      '.devcontainer/setup.sh': `[ -d projects/app/.git ] || git clone -q "$(git remote get-url origin | sed 's|/standard-workspace.git$|/app.git|')" projects/app\n`,
+      '.devcontainer/setup.sh': `[ -d projects/app/.git ] || git clone -q "$(git remote get-url origin | sed 's|/[^/]*\\.git$|/app.git|')" projects/app\n`,
       '.gitignore': 'projects/\n',
     })
   }
+  if (!cloud) github = startGitHub(runner, join(fixtures, 'tree'))
   execFileSync('sudo', ['chown', '-R', '1000:1000', fixtures])
   if (!cloud) daemon = spawn('git', ['daemon', '--reuseaddr', '--export-all', `--base-path=${fixtures}`, fixtures], { stdio: 'ignore' })
 })
@@ -69,7 +69,7 @@ function repository(name, files) {
     mkdirSync(join(tree, path, '..'), { recursive: true })
     writeFileSync(join(tree, path), content)
   }
-  if (name === 'acme/workspace') cpSync(join(repo, 'src/agentbox'), join(tree, '.devcontainer/agentbox'), { recursive: true })
+  if (files['.devcontainer/devcontainer.json']?.includes('./agentbox')) cpSync(join(repo, 'src/agentbox'), join(tree, '.devcontainer/agentbox'), { recursive: true })
   const git = (...args) => execFileSync('git', args, { cwd: tree })
   git('init', '-q', '-b', 'main')
   git('add', '.')
@@ -89,7 +89,6 @@ function reset() {
     spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'sandbox', '--all', '--wait=true'], { stdio: 'ignore' })
     spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'externalsecret,githubaccesstoken', '--all', '--wait=true'], { stdio: 'ignore' })
     execFileSync('sudo', ['k3s', 'kubectl', 'delete', 'pod,pvc,configmap,secret', '--all', '--wait=true'], { stdio: 'ignore' })
-    spawnSync('sudo', ['k3s', 'crictl', 'rmi', sessionImage], { stdio: 'ignore' })
   }
   spawnSync('sudo', ['rm', '-f', '/var/lib/agentbox/claude/.credentials.json', '/var/lib/agentbox/gh/hosts.yml', '/var/lib/agentbox/git/config'])
   github?.reset()
@@ -109,6 +108,9 @@ function destroy() {
 }
 
 Before(reset)
+Before(function ({ pickle }) {
+  if (pickle.name === "A session from a workspace on agentbox's standard image is ready within a minute") spawnSync('sudo', ['k3s', 'crictl', 'rmi', sessionImage], { stdio: 'ignore' })
+})
 After(function ({ result }) {
   for (const undo of this.unblock) undo()
   if (cloud) destroy()
@@ -129,7 +131,8 @@ class World {
   constructor() {
     this.workspace = `${origin(runner)}/acme/workspace.git`
     this.app = `${origin(runner)}/acme/app.git`
-    this.standardWorkspace = standardImage && `${origin(runner)}/acme/standard-workspace.git`
+    this.standardWorkspace = standardImage && this.workspace
+    this.featuresWorkspace = standardImage ? `${origin(runner)}/acme/features-workspace.git` : this.workspace
     this.cloud = cloud
     this.unblock = []
     this.github = github
