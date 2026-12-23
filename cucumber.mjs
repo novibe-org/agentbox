@@ -1,5 +1,5 @@
 const spec = {
-  paths: process.env.AGENTBOX_TEST_FEATURES?.split(' ') ?? ['features/**/*.feature'],
+  paths: ['features/**/*.feature'],
   import: ['features/**/*.mjs'],
   tags: 'not @backlog',
   format: ['progress'],
