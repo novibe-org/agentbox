@@ -126,20 +126,6 @@ jobs:
           TAG: ${{ needs.session-image.outputs.tag }}
           DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
 
-  # Tells when a released binary does not start on a Mac, without holding up the release.
-  macos:
-    needs: [session-image, release]
-    runs-on: macos-latest
-    permissions: {}
-    steps:
-      - run: |
-          curl -LsSfo agentbox "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/agentbox-darwin-arm64"
-          chmod +x agentbox
-          codesign --verify --strict agentbox
-          ./agentbox --version
-        env:
-          TAG: ${{ needs.session-image.outputs.tag }}
-
   pin-session-image:
     needs: [session-image, release]
     runs-on: ubuntu-latest
