@@ -91,7 +91,7 @@ export async function newSession(id: string, repo: string | undefined, host: str
     discardSession(cluster, id)
     const problem =
       setUp.outcome === 'not cloned'
-        ? `${source.repository} could not be cloned, check that it exists and that sessions on ${m} can read it`
+        ? `${source.repository.replace(/\/\/[^/@]*@/, '//')} could not be cloned, check that it exists and that sessions on ${m} can read it`
         : 'the session image could not be pulled'
     refuse(`Session ${id} was not started: ${problem}\n${setUp.reason}`)
   })
