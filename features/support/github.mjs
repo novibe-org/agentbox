@@ -2,7 +2,7 @@
 // GitHub App "acme-agent", installed on acme/app and acme/workspace but not on acme/billing, and for
 // the developer "dev-42", who can reach every repo. The scenarios block on their commands, so it runs
 // in a process of its own.
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createVerify, generateKeyPairSync, randomBytes } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
@@ -36,7 +36,10 @@ export function startGitHub(address, trees) {
   if (process.getuid() !== 0 && Number(readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8')) > 443) {
     execFileSync('sudo', ['sysctl', '-qw', 'net.ipv4.ip_unprivileged_port_start=443'])
   }
-  const server = spawn(process.execPath, [fileURLToPath(import.meta.url), dir], { stdio: ['ignore', 'inherit', 'inherit'] })
+  // The runner sometimes has a listener on this port already.
+  const taken = spawnSync('sudo', ['ss', '-Htlnp', 'sport = :443'], { encoding: 'utf8' }).stdout
+  if (taken) console.error(`Port 443 is also used by:\n${taken}`)
+  const server = spawn(process.execPath, [fileURLToPath(import.meta.url), dir, address], { stdio: ['ignore', 'inherit', 'inherit'] })
   execFileSync('curl', ['-s', '--retry', '20', '--retry-delay', '1', '--retry-connrefused', '-o', '/dev/null', `http://127.0.0.1:${apiPort}/`])
 
   const git = (repo, ...args) => execFileSync('git', ['-C', join(dir, `${repo}.git`), ...args], { encoding: 'utf8' }).trim()
@@ -61,7 +64,7 @@ export function startGitHub(address, trees) {
   }
 }
 
-function serve(dir) {
+function serve(dir, address) {
   const tokens = new Map([[developer.token, { login: developer.login, repos }]])
   const publicKey = readFileSync(join(dir, 'app.pub'), 'utf8')
 
@@ -157,7 +160,7 @@ function serve(dir) {
     })
   }
   createHttpServer(handle).listen(apiPort)
-  createHttpsServer({ key: readFileSync(join(dir, 'tls.key')), cert: readFileSync(join(dir, 'tls.crt')) }, handle).listen(443)
+  createHttpsServer({ key: readFileSync(join(dir, 'tls.key')), cert: readFileSync(join(dir, 'tls.crt')) }, handle).listen(443, address)
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) serve(process.argv[2])
+if (process.argv[1] === fileURLToPath(import.meta.url)) serve(process.argv[2], process.argv[3])
