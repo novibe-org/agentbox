@@ -1,10 +1,14 @@
-import { Given, Then, When } from '@cucumber/cucumber'
+import { Before, Given, Then, When } from '@cucumber/cucumber'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 
 function succeeded(result) {
   assert.equal(result.status, 0, `agentbox failed:\n${result.stdout}\n${result.stderr}`)
 }
+
+Before(function ({ pickle }) {
+  if (pickle.name === 'A new session opens with the workspace set up') this.workspace = this.featuresWorkspace
+})
 
 Given('the developer has host {string}', function (host) {
   succeeded(this.agentbox('host', 'create', host, '--provider', 'hetzner'))
