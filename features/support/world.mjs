@@ -83,7 +83,6 @@ function reset() {
   if (spawnSync('sh', ['-c', 'command -v k3s']).status === 0) {
     spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'sandbox', '--all', '--wait=true'], { stdio: 'ignore' })
     execFileSync('sudo', ['k3s', 'kubectl', 'delete', 'pod,pvc,configmap,secret', '--all', '--wait=true'], { stdio: 'ignore' })
-    spawnSync('sudo', ['k3s', 'crictl', 'rmi', sessionImage], { stdio: 'ignore' })
   }
   spawnSync('sudo', ['rm', '-f', '/var/lib/agentbox/claude/.credentials.json'])
   rmSync(testHosts, { force: true })
@@ -102,6 +101,9 @@ function destroy() {
 }
 
 Before(reset)
+Before(function ({ pickle }) {
+  if (pickle.name === "A session from a workspace on agentbox's standard image is ready within a minute") spawnSync('sudo', ['k3s', 'crictl', 'rmi', sessionImage], { stdio: 'ignore' })
+})
 After(function ({ result }) {
   for (const undo of this.unblock) undo()
   if (cloud) destroy()
