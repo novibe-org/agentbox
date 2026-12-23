@@ -5,6 +5,7 @@ import { version } from '../package.json'
 import { hostName } from '../lib/names.ts'
 import { fail, onPath, run, succeeds } from '../lib/process.ts'
 import { fetchKubeconfig, withCluster } from './cluster.ts'
+import { giveGitHubApp, githubApp } from './github.ts'
 import { hosts } from './paths.ts'
 import { writeSshConfig } from './ssh.ts'
 
@@ -24,6 +25,7 @@ export async function createHost(name: string, _provider: string, tailnet: boole
   }
   if (tailnet) requireTailnetAccess()
   if (!onPath('tofu')) fail('agentbox needs OpenTofu to create hosts: https://opentofu.org/docs/intro/install/')
+  const app = await githubApp()
 
   mkdirSync(d, { recursive: true })
   run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', `agentbox-${name}`, '-f', join(d, 'id_ed25519')])
@@ -47,6 +49,7 @@ export async function createHost(name: string, _provider: string, tailnet: boole
       await rotateHostKey(name, d)
       fetchKubeconfig(name)
       await giveClaudeToken(name)
+      if (app) await giveGitHubApp(name, app)
       console.log(`Host ${name} is ready: agentbox new <id> <repo> --host ${name}`)
       return
     }

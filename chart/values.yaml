@@ -5,6 +5,8 @@ repository: ""
 branch: ""
 # Public key authorized in the session's dev container
 authorizedKey: ""
+# The host has a GitHub App, so the session does not get the shared GitHub login
+githubApp: false
 # Size of the volume that holds the workspace clone
 workspaceSize: 10Gi
 # Files the session pod creates when its setup is done or has failed; the CLI sets them

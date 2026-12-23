@@ -14,7 +14,7 @@ const readyMarker = '/run/agentbox-ready'
 const failedMarker = '/run/agentbox-failed'
 const setupCheckMs = 3000
 
-export type SessionValues = { repository: string; branch: string; authorizedKey: string }
+export type SessionValues = { repository: string; branch: string; authorizedKey: string; githubApp: boolean }
 export type Installed = { outcome: 'installed' } | { outcome: 'taken' } | { outcome: 'refused'; reason: string }
 
 // The chart is part of the binary, so a session always matches the CLI that created it.

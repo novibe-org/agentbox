@@ -3,6 +3,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { startGitHub } from './github.mjs'
 
 setDefaultTimeout(20 * 60 * 1000)
 
@@ -20,6 +21,7 @@ const standardImage = process.env.AGENTBOX_TEST_STANDARD_IMAGE
 const sessionImage = readFileSync(join(repo, 'chart/values.yaml'), 'utf8').match(/^image: (.+)$/m)[1]
 let agent
 let daemon
+let github
 
 BeforeAll(() => {
   if (process.env.AGENTBOX_E2E !== '1') {
@@ -34,12 +36,13 @@ BeforeAll(() => {
   execFileSync('ssh-add', ['-q', key], { env: { ...process.env, ...agent } })
 
   repository('acme/app', { 'README.md': '# acme app\n' })
+  repository('acme/billing', { 'README.md': '# acme billing\n' })
   repository(standardImage ? 'acme/features-workspace' : 'acme/workspace', {
     '.devcontainer/devcontainer.json': JSON.stringify(
       {
         image: 'node:22-bookworm-slim',
         remoteUser: 'node',
-        features: { 'ghcr.io/anthropics/devcontainer-features/claude-code:1': {}, './agentbox': {} },
+        features: { 'ghcr.io/anthropics/devcontainer-features/claude-code:1': {}, 'ghcr.io/devcontainers/features/github-cli:1': {}, './agentbox': {} },
         postCreateCommand: 'bash .devcontainer/setup.sh',
       },
       null,
@@ -55,6 +58,7 @@ BeforeAll(() => {
       '.gitignore': 'projects/\n',
     })
   }
+  if (!cloud) github = startGitHub(runner, join(fixtures, 'tree'))
   execFileSync('sudo', ['chown', '-R', '1000:1000', fixtures])
   if (!cloud) daemon = spawn('git', ['daemon', '--reuseaddr', '--export-all', `--base-path=${fixtures}`, fixtures], { stdio: 'ignore' })
 })
@@ -75,6 +79,7 @@ function repository(name, files) {
 
 AfterAll(() => {
   daemon?.kill()
+  github?.stop()
   if (agent) execFileSync('ssh-agent', ['-k'], { env: { ...process.env, ...agent }, stdio: 'ignore' })
   execFileSync('sudo', ['rm', '-rf', fixtures])
 })
@@ -82,9 +87,11 @@ AfterAll(() => {
 function reset() {
   if (spawnSync('sh', ['-c', 'command -v k3s']).status === 0) {
     spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'sandbox', '--all', '--wait=true'], { stdio: 'ignore' })
+    spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'externalsecret,githubaccesstoken', '--all', '--wait=true'], { stdio: 'ignore' })
     execFileSync('sudo', ['k3s', 'kubectl', 'delete', 'pod,pvc,configmap,secret', '--all', '--wait=true'], { stdio: 'ignore' })
   }
-  spawnSync('sudo', ['rm', '-f', '/var/lib/agentbox/claude/.credentials.json'])
+  spawnSync('sudo', ['rm', '-f', '/var/lib/agentbox/claude/.credentials.json', '/var/lib/agentbox/gh/hosts.yml', '/var/lib/agentbox/git/config'])
+  github?.reset()
   rmSync(testHosts, { force: true })
   rmSync(join(home, '.agentbox'), { recursive: true, force: true })
   rmSync(join(home, '.ssh/agentbox.conf'), { force: true })
@@ -128,6 +135,7 @@ class World {
     this.featuresWorkspace = standardImage ? `${origin(runner)}/acme/features-workspace.git` : this.workspace
     this.cloud = cloud
     this.unblock = []
+    this.github = github
     this.env = {
       ...process.env,
       ...agent,
@@ -137,6 +145,7 @@ class World {
       AGENTBOX_TEST_HOSTS: testHosts,
     }
     delete this.env.AGENTBOX_MACHINE
+    delete this.env.GITHUB_API_URL
   }
 
   agentbox(...args) {

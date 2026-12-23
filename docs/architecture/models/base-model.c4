@@ -34,7 +34,7 @@ model {
     }
     hostRegistry = store 'Host registry' {
       description 'One directory per host under ~/.agentbox/hosts, holding its OpenTofu state.'
-      technology 'OpenTofu state, SSH key pair, kubeconfig'
+      technology 'OpenTofu state, SSH key pair, kubeconfig, the name of the host\'s GitHub App'
     }
     sessionRegistry = store 'Session registry' {
       description 'One file per session under ~/.agentbox/sessions, naming the host it runs on.'
@@ -60,7 +60,15 @@ model {
     }
     claudeToken = store 'Claude token' {
       description 'The host owner\'s token from claude setup-token, kept as the Kubernetes Secret claude-token on the host.'
-      technology 'Kubernetes Secret, encrypted at rest by k3s on hosts created since this slice'
+      technology 'Kubernetes Secret, encrypted at rest by k3s, except on hosts created before it was told to'
+    }
+    githubAppKey = store 'GitHub App key' {
+      description 'The host owner\'s GitHub App: its id and private key, kept as the Kubernetes Secret github-app on the host, which no session mounts.'
+      technology 'Kubernetes Secret'
+    }
+    githubToken = store 'GitHub App token' {
+      description 'An installation access token of the host owner\'s GitHub App with the app\'s git identity, kept as the Kubernetes Secret github-token on the host.'
+      technology 'Kubernetes Secret, External Secrets Operator'
     }
     sessionImage = library 'Session image' {
       description 'The image every session pod runs: Docker in Docker with git, the GitHub CLI, Node and the Dev Container CLI already in it.'
@@ -72,7 +80,7 @@ model {
     }
     feature = library 'Feature' {
       description 'The devcontainer Feature ghcr.io/novibe-org/agentbox/agentbox.'
-      technology 'git over HTTPS for GitHub, with the GitHub CLI\'s credential helper'
+      technology 'git over HTTPS for GitHub, with its own credential helper, which uses the GitHub App token or the GitHub CLI\'s login'
     }
 
     cli -> hostRegistry 'keeps each host\'s state, and the kubeconfig it reads from the host over SSH, in'
@@ -97,8 +105,19 @@ model {
     cli -> claudeToken 'writes CLAUDE_CODE_OAUTH_TOKEN from the developer\'s environment to, on host create and host update' {
       technology 'kubectl, over the SSH tunnel'
     }
+    cli -> githubAppKey 'writes GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY from the developer\'s environment to, on host create' {
+      technology 'kubectl, over the SSH tunnel'
+    }
+    cli -> githubToken 'sets up the renewal of, with the External Secrets Operator' {
+      technology 'Helm and kubectl, over the SSH tunnel'
+    }
+    githubToken -> githubAppKey 'is renewed every 30 minutes with' {
+      technology 'External Secrets Operator, GithubAccessToken generator'
+    }
+    session -> githubToken 'mounts as an optional directory, which Kubernetes keeps current, and passes it on to its dev container'
     session -> claudeToken 'mounts as an optional directory, which Kubernetes keeps current, and passes it on to its dev container'
     session -> feature 'is built with'
+    feature -> githubToken 'has git and the GitHub CLI read at each use'
     sessionChart -> sessionImage 'runs each session pod from, pinned by the digest of the CLI\'s release'
     session -> standardImage 'runs the dev container from, for a workspace that names it, building nothing'
     standardImage -> feature 'is built with, beside the Features of Claude Code and the GitHub CLI'
@@ -119,6 +138,15 @@ model {
     technology 'ghcr.io, public, without credentials'
   }
   agentbox.session -> github 'clones the workspace repo and its repos from, and pushes to' {
-    technology 'HTTPS, the shared GitHub login if there is one'
+    technology 'HTTPS; the workspace repo without a login on a host with a GitHub App, everything else with the GitHub App token or the shared GitHub login if there is one'
+  }
+  agentbox.feature -> github 'has git\'s credential helper look up the repos the GitHub App is installed on' {
+    technology 'GitHub REST API, with the GitHub App token'
+  }
+  agentbox.cli -> github 'finds the GitHub App\'s installation and bot account on' {
+    technology 'GitHub REST API'
+  }
+  agentbox.githubToken -> github 'is issued by' {
+    technology 'GitHub REST API, from the External Secrets Operator'
   }
 }

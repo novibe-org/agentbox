@@ -75,6 +75,7 @@ if ! command -v k3s >/dev/null; then
   INSTALL_K3S_VERSION="$K3S_VERSION" sh /tmp/k3s-install.sh server \
     --flannel-backend host-gw \
     --write-kubeconfig-mode 600 \
+    --secrets-encryption \
     --default-local-storage-path "$STATE/storage" \
     --disable traefik --disable servicelb >/dev/null
   rm /tmp/k3s-install.sh

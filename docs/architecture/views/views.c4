@@ -13,6 +13,7 @@ views {
     title 'Create a host on Hetzner, on the developer\'s tailnet or open to the internet'
     developer -> agentbox.cli 'agentbox host create devbox --provider hetzner [--tailnet]'
     agentbox.cli -> agentbox.hostRegistry 'checks no host is named devbox'
+    agentbox.cli -> github 'with GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY set: finds the app\'s installation and bot account'
     agentbox.cli -> agentbox.tailscaleModule 'with --tailnet: tofu apply'
     agentbox.tailscaleModule -> tailscale 'creates a single-use auth key tagged tag:agentbox'
     agentbox.cli -> agentbox.hetznerModule 'tofu apply, with the auth key if there is one'
@@ -22,6 +23,8 @@ views {
     agentbox.cli -> agentbox.sshConfig 'writes devbox\'s entry, by its MagicDNS name or its IP address'
     agentbox.cli -> agentbox.hostRegistry 'waits until devbox runs k3s with Sysbox, then keeps its kubeconfig'
     agentbox.cli -> agentbox.claudeToken 'with CLAUDE_CODE_OAUTH_TOKEN set: writes it'
+    agentbox.cli -> agentbox.githubAppKey 'with a GitHub App: writes its id and key'
+    agentbox.cli -> agentbox.githubToken 'with a GitHub App: installs the External Secrets Operator, which keeps the token current'
   }
 
   dynamic view giveClaudeToken {

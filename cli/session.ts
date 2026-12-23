@@ -4,7 +4,9 @@ import { hostName, sessionId } from '../lib/names.ts'
 import { Exit, exec, fail, run } from '../lib/process.ts'
 import { awaitSetup, installSession, listSessionsOn, removeSessionFrom } from './chart.ts'
 import { withCluster } from './cluster.ts'
+import { hasGitHubApp } from './github.ts'
 import { home, hosts, sessions } from './paths.ts'
+import { writeSshConfig } from './ssh.ts'
 
 function machine(): string {
   return process.env.AGENTBOX_MACHINE || fail('Set AGENTBOX_MACHINE to the SSH host that runs sessions, or pass --host')
@@ -24,9 +26,12 @@ export function repoSource(spec: string): { repository: string; branch?: string 
   return fail(`Not a git URL or GitHub owner/name: ${spec}`)
 }
 
+// Sessions on a host with a GitHub App get no way to GitHub as the developer, such as their SSH agent.
+const agentForwarding = (id: string) => (hasGitHubApp(sessionHost(id)) ? [] : ['-A'])
+
 function openSession(id: string): never {
   if (process.env.CMUX_SOCKET_PATH) openInCmux(id)
-  exec('ssh', ['-A', `${id}.agentbox`])
+  exec('ssh', [...agentForwarding(id), `${id}.agentbox`])
 }
 
 type CmuxWorkspace = { ref: string; remote?: { destination?: string | null } }
@@ -41,7 +46,7 @@ function openInCmux(id: string): never {
   const workspace = cmux<{ workspaces: CmuxWorkspace[] }>(['workspace', 'list']).workspaces.find(
     (w) => w.remote?.destination === `${id}.agentbox`,
   )
-  if (!workspace) exec('cmux', ['ssh', `${id}.agentbox`, '-A', '--name', id])
+  if (!workspace) exec('cmux', ['ssh', `${id}.agentbox`, ...agentForwarding(id), '--name', id])
   run('cmux', ['select-workspace', '--workspace', workspace.ref], { stdout: 'ignore' })
   const panes = cmux<{ panes: CmuxPane[] }>(['list-panes', '--workspace', workspace.ref]).panes
   const pane = panes.find((p) => p.focused) ?? panes[0]
@@ -76,9 +81,10 @@ export async function newSession(id: string, repo: string | undefined, host: str
     } catch {
       taken()
     }
-    const installed = installSession(cluster, id, { repository: source.repository, branch: source.branch ?? '', authorizedKey })
+    const installed = installSession(cluster, id, { repository: source.repository, branch: source.branch ?? '', authorizedKey, githubApp: hasGitHubApp(m) })
     if (installed.outcome === 'taken') refuse(`Session ${id} already exists on ${m}`)
     if (installed.outcome === 'refused') refuse(`${m} did not take session ${id}: ${installed.reason}`)
+    writeSshConfig()
     console.log(`Setting up ${id} on ${m}`)
     await awaitSetup(cluster, id)
   })
@@ -124,6 +130,7 @@ export function proxy(target: string): never {
   const id = sessionId(target.replace(/\.agentbox$/, ''))
   const startSshd = `c=$(docker ps -q --filter label=devcontainer.local_folder=/workspaces/${id}); ` +
     `[ -n "$c" ] || { echo "No session ${id} on this host" >&2; exit 1; }; ` +
-    `exec docker exec -i -u root $c sh -c "mkdir -p -m 755 /run/sshd && exec /usr/sbin/sshd -i -e"`
+    `[ "$SESSION_GITHUB_APP" != true ] || o="-o AllowAgentForwarding=no"; ` +
+    `exec docker exec -i -u root $c sh -c "mkdir -p -m 755 /run/sshd && exec /usr/sbin/sshd -i -e $o"`
   exec('ssh', [sessionHost(id), `sudo k3s kubectl exec -i ${id} -- sh -c '${startSshd}'`])
 }

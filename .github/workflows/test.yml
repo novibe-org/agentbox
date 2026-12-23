@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [features-build, token-later, token-and-timed, session-creation, host-creation, listing-removal, other]
+        group: [features-build, token-later, token-and-timed, session-creation, host-creation, listing-removal, github-app, github-login, other]
     env:
       SCENARIOS: |
         features-build: A new session opens with the workspace set up
@@ -39,6 +39,10 @@ jobs:
         host-creation: A host name that is taken is refused
         listing-removal: A host that does not answer hides no other host's sessions
         listing-removal: A session that lost its container keeps its work
+        github-app: An agent's pull request comes from the developer's GitHub App
+        github-app: A session open for longer than an hour still reaches GitHub
+        github-login: A push to a repo without the GitHub App is refused, even with the developer's own login on the host
+        github-login: On a host without a GitHub App, one login by hand serves every session
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -19,7 +19,9 @@ Environment:
                     OAuth client of the tailnet that --tailnet hosts join
   CLAUDE_CODE_OAUTH_TOKEN
                     token from claude setup-token that host create and host update give the host,
-                    for Claude Code in every session on it`,
+                    for Claude Code in every session on it
+  GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY
+                    GitHub App that host create gives the host: its sessions reach GitHub as the app`,
   )
 
 program
