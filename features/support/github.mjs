@@ -22,6 +22,7 @@ export function startGitHub(address, trees) {
   for (const repo of repos) {
     execFileSync('git', ['clone', '-q', '--bare', join(trees, repo), join(dir, `${repo}.git`)])
     execFileSync('git', ['-C', join(dir, `${repo}.git`), 'config', 'http.receivepack', 'true'])
+    execFileSync('git', ['-C', join(dir, `${repo}.git`), 'config', 'core.logAllRefUpdates', 'true'])
   }
   const { publicKey, privateKey } = generateKeyPairSync('rsa', {
     modulusLength: 2048,
@@ -48,6 +49,7 @@ export function startGitHub(address, trees) {
     pulls: () => (existsSync(pulls) ? JSON.parse(readFileSync(pulls, 'utf8')) : []),
     branches: (repo) => git(repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n'),
     author: (repo, branch) => git(repo, 'log', '-1', '--format=%an <%ae>', branch),
+    pusher: (repo, branch) => git(repo, 'log', '-g', '-1', '--format=%gn', branch),
     reset() {
       rmSync(pulls, { force: true })
       for (const repo of repos) for (const branch of this.branches(repo)) if (branch !== 'main') git(repo, 'branch', '-q', '-D', branch)
@@ -90,6 +92,10 @@ function serve(dir) {
     if (!user) return answer(401, { message: 'Bad credentials' })
     if (route === 'GET /') return answer(200, {})
     if (route === 'POST /graphql') return answer(200, { data: { viewer: { login: user.login } } })
+    if (route === 'DELETE /installation/token') {
+      tokens.delete(credential)
+      return answer(204)
+    }
     if (route === 'GET /installation/repositories') {
       const page = searchParams.get('page') === '1' ? user.repos : []
       return answer(200, { total_count: user.repos.length, repositories: page.map((full_name) => ({ full_name, owner: { login: 'acme' } })) })

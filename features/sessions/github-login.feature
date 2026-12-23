@@ -25,7 +25,6 @@ Feature: GitHub login
     Then the pull request on "acme/app" is opened by the developer
     And the commit in it is authored by the developer
 
-  @backlog
   Scenario: A session open for longer than an hour still reaches GitHub
     Given the developer has host "devbox" with their GitHub App "acme-agent", installed on "acme/app"
     And session "fix-login" on "devbox" has been open for 3 hours

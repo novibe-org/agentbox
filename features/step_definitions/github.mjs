@@ -68,6 +68,25 @@ Given('session {string} runs on {string} from "acme\\/workspace"', function (ses
   startSession(this, session, host)
 })
 
+// Three hours see at least two tokens end. The host's renewal is sped up instead of waited for, and
+// each token the session had is ended once the session has the next one.
+Given('session {string} on {string} has been open for 3 hours', function (session, host) {
+  startSession(this, session, host)
+  const kubectl = (...args) => succeeded(spawnSync('sudo', ['k3s', 'kubectl', ...args], { encoding: 'utf8' })).stdout
+  const interval = kubectl('get', 'externalsecret', 'github-token', '-o', 'jsonpath={.spec.refreshInterval}')
+  const [, hours = 0, minutes = 0] = interval.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:0s)?$/) ?? assert.fail(`renewed every ${interval}`)
+  const every = Number(hours) * 60 + Number(minutes)
+  assert.ok(every > 0 && every <= 50, `renewed every ${interval}, too late for a token that ends after an hour`)
+  kubectl('patch', 'externalsecret', 'github-token', '--type', 'merge', '-p', '{"spec":{"refreshInterval":"10s"}}')
+  for (let ended = 0; ended < 2; ended++) {
+    const renewed = 'f=/agentbox/github-token/token; old=$(cat $f); for i in $(seq 60); do [ "$(cat $f)" != "$old" ] && echo "$old" && exit; sleep 5; done; echo "no new token in 5 minutes" >&2; exit 1'
+    const old = succeeded(this.ssh(`${session}.agentbox`, renewed)).stdout.trim()
+    const end = () => spawnSync('curl', ['-s', '-o', '/dev/null', '-w', '%{http_code}', '-X', 'DELETE', '-H', `Authorization: Bearer ${old}`, `${this.github.api}/installation/token`], { encoding: 'utf8' }).stdout
+    assert.equal(end(), '204')
+    assert.equal(end(), '401', 'the old token still works')
+  }
+})
+
 Given('the developer has logged in to GitHub as themselves on {string}', function (host) {
   const hosts = `github.com:\n    oauth_token: ${developer.token}\n    user: ${developer.login}\n    git_protocol: https\n`
   succeeded(this.ssh(host, `sudo tee /var/lib/agentbox/gh/hosts.yml >/dev/null <<'YAML'\n${hosts}YAML\nsudo chown 1000:1000 /var/lib/agentbox/gh/hosts.yml`))
@@ -98,6 +117,16 @@ When('the agent in session {string} on {string} pushes a branch to "acme\\/billi
     assert.doesNotMatch(stdout, /gho_|ED25519/, "the session has the developer's own login or SSH agent")
   }
   this.result = this.ssh(`${session}.agentbox`, `git -C /workspaces/${session}/projects/app push https://github.com/acme/billing.git HEAD:refs/heads/${fix}`)
+})
+
+When('the agent in {string} pushes a branch to "acme\\/app"', function (session) {
+  this.result = this.ssh(`${session}.agentbox`, `git -C /workspaces/${session}/projects/app push https://github.com/acme/app.git HEAD:refs/heads/${fix}`)
+})
+
+Then('"acme\\/app" has the new branch, pushed by "acme-agent"', function () {
+  succeeded(this.result)
+  assert.deepEqual(this.github.branches('acme/app').sort(), [fix, 'main'].sort())
+  assert.equal(this.github.pusher('acme/app', fix), 'acme-agent[bot]')
 })
 
 Then('the pull request on "acme\\/app" is opened by "acme-agent", not by the developer', function () {
