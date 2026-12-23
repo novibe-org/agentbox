@@ -34,7 +34,7 @@ BeforeAll(() => {
   execFileSync('ssh-add', ['-q', key], { env: { ...process.env, ...agent } })
 
   repository('acme/app', { 'README.md': '# acme app\n' })
-  repository('acme/workspace', {
+  repository(standardImage ? 'acme/features-workspace' : 'acme/workspace', {
     '.devcontainer/devcontainer.json': JSON.stringify(
       {
         image: 'node:22-bookworm-slim',
@@ -45,13 +45,13 @@ BeforeAll(() => {
       null,
       2,
     ),
-    '.devcontainer/setup.sh': `[ -d projects/app/.git ] || git clone -q "$(git remote get-url origin | sed 's|/workspace.git$|/app.git|')" projects/app\n`,
+    '.devcontainer/setup.sh': `[ -d projects/app/.git ] || git clone -q "$(git remote get-url origin | sed 's|/[^/]*\\.git$|/app.git|')" projects/app\n`,
     '.gitignore': 'projects/\n',
   })
   if (standardImage) {
-    repository('acme/standard-workspace', {
+    repository('acme/workspace', {
       '.devcontainer/devcontainer.json': JSON.stringify({ image: standardImage, postCreateCommand: 'bash .devcontainer/setup.sh' }, null, 2),
-      '.devcontainer/setup.sh': `[ -d projects/app/.git ] || git clone -q "$(git remote get-url origin | sed 's|/standard-workspace.git$|/app.git|')" projects/app\n`,
+      '.devcontainer/setup.sh': `[ -d projects/app/.git ] || git clone -q "$(git remote get-url origin | sed 's|/[^/]*\\.git$|/app.git|')" projects/app\n`,
       '.gitignore': 'projects/\n',
     })
   }
@@ -65,7 +65,7 @@ function repository(name, files) {
     mkdirSync(join(tree, path, '..'), { recursive: true })
     writeFileSync(join(tree, path), content)
   }
-  if (name === 'acme/workspace') cpSync(join(repo, 'src/agentbox'), join(tree, '.devcontainer/agentbox'), { recursive: true })
+  if (files['.devcontainer/devcontainer.json']?.includes('./agentbox')) cpSync(join(repo, 'src/agentbox'), join(tree, '.devcontainer/agentbox'), { recursive: true })
   const git = (...args) => execFileSync('git', args, { cwd: tree })
   git('init', '-q', '-b', 'main')
   git('add', '.')
@@ -122,7 +122,8 @@ class World {
   constructor() {
     this.workspace = `${origin(runner)}/acme/workspace.git`
     this.app = `${origin(runner)}/acme/app.git`
-    this.standardWorkspace = standardImage && `${origin(runner)}/acme/standard-workspace.git`
+    this.standardWorkspace = standardImage && this.workspace
+    this.featuresWorkspace = standardImage ? `${origin(runner)}/acme/features-workspace.git` : this.workspace
     this.cloud = cloud
     this.unblock = []
     this.env = {
