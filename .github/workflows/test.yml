@@ -17,8 +17,13 @@ jobs:
       - run: for m in modules/*/; do tofu -chdir="$m" init -backend=false && tofu -chdir="$m" validate; done
 
   spec:
+    name: spec (${{ matrix.features }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        features: [sessions/creation, sessions/claude-login, other]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -52,6 +57,13 @@ jobs:
           echo "AGENTBOX_TEST_STANDARD_IMAGE=$runner:5000/agentbox/devcontainer:ci" >> "$GITHUB_ENV"
       - run: npm run build
       - run: helm version --short && kubectl version --client
-      - run: npm test
+      - run: |
+          if [ "$FEATURES" = other ]; then
+            set -- $(ls features/*/*.feature | grep -v -e features/sessions/creation.feature -e features/sessions/claude-login.feature)
+          else
+            set -- "features/$FEATURES.feature"
+          fi
+          npm test -- "$@"
         env:
           AGENTBOX_E2E: "1"
+          FEATURES: ${{ matrix.features }}
