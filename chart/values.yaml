@@ -1,4 +1,4 @@
-image: ""
+image: ghcr.io/novibe-org/agentbox/session@sha256:c23708715578158c13579630f506153c704bf73ed141fbd23995ae23c2acbc7d
 # Git URL of the workspace repo
 repository: ""
 # Branch to check out; the repo's default when empty
