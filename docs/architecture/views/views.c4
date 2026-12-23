@@ -1,7 +1,7 @@
 views {
   view context {
     title 'System context'
-    include developer, agentbox, hetzner, tailscale, github
+    include developer, agentbox, hetzner, tailscale, github, anthropic, novibe
   }
 
   view containers of agentbox {
@@ -46,6 +46,6 @@ views {
 
   deployment view deployment {
     title 'Deployment'
-    include devMachine, hetznerCloud, hetznerCloud.server
+    include devMachine, hetznerCloud, hetznerCloud.server, githubActions, githubActions.runner
   }
 }

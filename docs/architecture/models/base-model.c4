@@ -25,6 +25,14 @@ model {
     description 'Hosts the workspace repo, the repos it clones, and agentbox\'s releases and images.'
   }
 
+  anthropic = external 'Anthropic' {
+    description 'Runs the models Claude Code works with, on the developer\'s Claude subscription.'
+  }
+
+  novibe = external 'NoVibe plugin' {
+    description 'The Claude Code plugin with the NoVibe method, from the public repo novibe-org/novibe.'
+  }
+
   agentbox = system 'agentbox' {
     description 'Session hosts and one container per coding-agent session.'
 
@@ -82,6 +90,10 @@ model {
       description 'The devcontainer Feature ghcr.io/novibe-org/agentbox/agentbox.'
       technology 'git over HTTPS for GitHub, with its own credential helper, which uses the GitHub App token or the GitHub CLI\'s login'
     }
+    issueWorkflow = application 'Issue workflow' {
+      description 'The GitHub Actions workflow that runs NoVibe on one labelled issue.'
+      technology 'GitHub Actions, anthropics/claude-code-action'
+    }
 
     cli -> hostRegistry 'keeps each host\'s state, and the kubeconfig it reads from the host over SSH, in'
     cli -> sessionRegistry 'records each session\'s host in'
@@ -125,6 +137,19 @@ model {
   }
 
   developer -> agentbox.cli 'creates hosts and sessions with'
+  developer -> github 'labels issues and reviews pull requests on'
+  github -> agentbox.issueWorkflow 'starts, with the issue\'s title and text in the event' {
+    technology 'issues event, type labeled'
+  }
+  agentbox.issueWorkflow -> github 'comments on the issue, pushes a branch and opens a draft pull request on' {
+    technology 'HTTPS and GitHub REST API, with the run\'s own GITHUB_TOKEN'
+  }
+  agentbox.issueWorkflow -> anthropic 'runs Claude Code on' {
+    technology 'Claude API, with the token from claude setup-token in the repo\'s Actions secrets'
+  }
+  agentbox.issueWorkflow -> novibe 'installs, and has Claude Code follow its requirements step' {
+    technology 'Claude Code plugin marketplace'
+  }
   agentbox.hetznerModule -> hetzner 'creates the server, volume and firewall on' {
     technology 'Hetzner Cloud API'
   }
