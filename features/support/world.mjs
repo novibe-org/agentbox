@@ -135,6 +135,7 @@ class World {
     this.featuresWorkspace = standardImage ? `${origin(runner)}/acme/features-workspace.git` : this.workspace
     this.cloud = cloud
     this.unblock = []
+    this.sessionImage = sessionImage
     this.github = github
     this.env = {
       ...process.env,
@@ -149,7 +150,7 @@ class World {
   }
 
   agentbox(...args) {
-    this.result = spawnSync('agentbox', args, { env: this.env, encoding: 'utf8', input: '' })
+    this.result = spawnSync('agentbox', args, { env: this.env, encoding: 'utf8', input: '', timeout: 15 * 60 * 1000 })
     return this.result
   }
 

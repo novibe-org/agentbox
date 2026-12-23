@@ -11,4 +11,5 @@ githubApp: false
 workspaceSize: 10Gi
 # Files the session pod creates when its setup is done or has failed; the CLI sets them
 readyMarker: ""
+notClonedMarker: ""
 failedMarker: ""

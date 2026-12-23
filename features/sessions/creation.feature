@@ -26,6 +26,18 @@ Feature: Session creation
     When the developer starts session "fix-login" from "acme/workspace" on "devbox"
     Then session "fix-login" opens within a minute
 
+  Scenario: A session from a repo that does not exist is refused
+    Given the developer has host "devbox"
+    When the developer starts session "fix-login" from "acme/workspce", which does not exist, on "devbox"
+    Then the developer is told "acme/workspce" could not be cloned
+    And "devbox" has no session "fix-login"
+
+  Scenario: A session whose image cannot be pulled is given up after 2 minutes
+    Given the developer has host "devbox", which cannot reach the registry of agentbox's session image
+    When the developer starts session "fix-login" from "acme/workspace" on "devbox"
+    Then the developer is told after 2 minutes that the session image could not be pulled
+    And "devbox" has no session "fix-login"
+
   @backlog
   Scenario: A session whose setup fails tells the developer why
     Given the setup of "acme/workspace" fails cloning "acme/app"

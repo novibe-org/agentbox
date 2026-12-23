@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from 'node:path'
 import { hostName, sessionId } from '../lib/names.ts'
 import { Exit, exec, fail, run } from '../lib/process.ts'
-import { awaitSetup, installSession, listSessionsOn, removeSessionFrom } from './chart.ts'
+import { awaitSetup, discardSession, installSession, listSessionsOn, removeSessionFrom } from './chart.ts'
 import { withCluster } from './cluster.ts'
 import { hasGitHubApp } from './github.ts'
 import { home, hosts, sessions } from './paths.ts'
@@ -86,7 +86,14 @@ export async function newSession(id: string, repo: string | undefined, host: str
     if (installed.outcome === 'refused') refuse(`${m} did not take session ${id}: ${installed.reason}`)
     writeSshConfig()
     console.log(`Setting up ${id} on ${m}`)
-    await awaitSetup(cluster, id)
+    const setUp = await awaitSetup(cluster, id)
+    if (setUp.outcome === 'ready') return
+    discardSession(cluster, id)
+    const problem =
+      setUp.outcome === 'not cloned'
+        ? `${source.repository.replace(/\/\/[^/@]*@/, '//')} could not be cloned, check that it exists and that sessions on ${m} can read it`
+        : 'the session image could not be pulled'
+    refuse(`Session ${id} was not started: ${problem}\n${setUp.reason}`)
   })
   openSession(id)
 }
