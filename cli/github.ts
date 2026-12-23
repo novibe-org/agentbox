@@ -60,9 +60,9 @@ export async function coAuthor(): Promise<string> {
     signal: AbortSignal.timeout(10_000),
   }).catch(() => undefined)
   if (response?.status === 404) return without(`GitHub has no user ${login}`)
-  if (!response?.ok) return without(`Cannot look up ${login} on GitHub`)
-  const user = (await response.json()) as { id: number; login: string }
-  return `${user.login} <${user.id}+${user.login}@users.noreply.github.com>`
+  const user = response?.ok ? ((await response.json().catch(() => undefined)) as { id?: number; login?: string } | undefined) : undefined
+  if (!Number.isInteger(user?.id) || !/^[\w-]+$/.test(user?.login ?? '')) return without(`Cannot look up ${login} on GitHub`)
+  return `${user?.login} <${user?.id}+${user?.login}@users.noreply.github.com>`
 }
 
 // Its controller only, in the namespace of the sessions' Secrets only.

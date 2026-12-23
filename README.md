@@ -238,7 +238,7 @@ The key stays on the host, as the Kubernetes Secret `github-app`, which no sessi
 
 On such a host your own GitHub login is not mounted into sessions and your SSH agent is not forwarded, so an agent cannot push as you. You still open sessions with your SSH key as before. A workspace repo has to be public for now, as the host clones it without the app. Without a GitHub App, a host works with your login, as above.
 
-To appear on the work you ask for, set `AGENTBOX_CO_AUTHOR` to your GitHub name where you run `agentbox new`. Every commit made in the session then ends with a `Co-authored-by` line with your name and your GitHub `noreply` address, never your own.
+To appear on the work you ask for, set `AGENTBOX_CO_AUTHOR` to your GitHub name where you run `agentbox new`. Each `git commit` with a message in the session then ends with a `Co-authored-by` line with your name and your GitHub `noreply` address, never your own. Merges, reverts and messages you write in an editor do not get it.
 
 ## cmux
 

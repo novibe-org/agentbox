@@ -102,25 +102,37 @@ SH
 cat > /usr/local/share/agentbox/bin/git <<'SH'
 #!/bin/sh
 # Adds the session's co-author to each commit; everything else goes to git as it is.
-self=/usr/local/share/agentbox/bin
-git=$(IFS=:; for dir in $PATH; do [ "$dir" != "$self" ] && [ -x "$dir/git" ] && echo "$dir/git" && break; done)
+self=/usr/local/share/agentbox/bin/git
+git=$(IFS=:; for dir in $PATH; do [ -x "$dir/git" ] && ! [ "$dir/git" -ef "$self" ] && echo "$dir/git" && break; done)
 [ -n "$git" ] || { echo 'git: git is not installed in this dev container' >&2; exit 127; }
-next=option
+
+# Without a message git opens an editor, and gives up when nothing is written; a co-author would be something.
+state=option count=0 commit=0 message=
 for arg; do
-  shift
-  set -- "$@" "$arg"
-  case $next:$arg in
-    value:*) next=option ;;
-    option:-C | option:-c | option:--git-dir | option:--work-tree | option:--namespace | option:--config-env) next=value ;;
+  count=$((count + 1))
+  case $state:$arg in
+    value:*) state=option ;;
+    option:-C | option:-c | option:--git-dir | option:--work-tree | option:--namespace | option:--config-env) state=value ;;
     option:-*) ;;
-    option:commit)
-      next=rest
-      co_author=$("$git" config --system agentbox.coAuthor) && set -- "$@" --trailer "Co-authored-by: $co_author"
-      ;;
-    *) next=rest ;;
+    option:commit) state=commit commit=$count ;;
+    option:* | commit:--) state=rest ;;
+    commit:--message | commit:--message=* | commit:--file | commit:--file=* | commit:--reuse-message=*) message=yes ;;
+    commit:--fixup=* | commit:--squash=* | commit:--amend | commit:--no-edit) message=yes ;;
+    commit:--*) ;;
+    commit:-*[mFC]*) message=yes ;;
   esac
 done
-[ -z "${co_author:-}" ] || exec "$git" -c trailer.co-authored-by.ifexists=addIfDifferent "$@"
+# git commit has --trailer since 2.32.
+if [ -n "$message" ] && co_author=$("$git" config --system agentbox.coAuthor) && "$git" commit -h 2>&1 | grep -q -e --trailer; then
+  count=0
+  for arg; do
+    shift
+    set -- "$@" "$arg"
+    count=$((count + 1))
+    [ "$count" != "$commit" ] || set -- "$@" --trailer "Co-authored-by: $co_author"
+  done
+  exec "$git" -c trailer.co-authored-by.ifexists=addIfDifferent "$@"
+fi
 exec "$git" "$@"
 SH
 
