@@ -99,6 +99,31 @@ echo 'gh: the GitHub CLI is not installed in this dev container' >&2
 exit 127
 SH
 
+cat > /usr/local/share/agentbox/bin/git <<'SH'
+#!/bin/sh
+# Adds the session's co-author to each commit; everything else goes to git as it is.
+self=/usr/local/share/agentbox/bin
+git=$(IFS=:; for dir in $PATH; do [ "$dir" != "$self" ] && [ -x "$dir/git" ] && echo "$dir/git" && break; done)
+[ -n "$git" ] || { echo 'git: git is not installed in this dev container' >&2; exit 127; }
+next=option
+for arg; do
+  shift
+  set -- "$@" "$arg"
+  case $next:$arg in
+    value:*) next=option ;;
+    option:-C | option:-c | option:--git-dir | option:--work-tree | option:--namespace | option:--config-env) next=value ;;
+    option:-*) ;;
+    option:commit)
+      next=rest
+      co_author=$("$git" config --system agentbox.coAuthor) && set -- "$@" --trailer "Co-authored-by: $co_author"
+      ;;
+    *) next=rest ;;
+  esac
+done
+[ -z "${co_author:-}" ] || exec "$git" -c trailer.co-authored-by.ifexists=addIfDifferent "$@"
+exec "$git" "$@"
+SH
+
 # Git's credential helper: the token of the host's GitHub App, or the login of the GitHub CLI.
 cat > /usr/local/share/agentbox/git-credential-github <<'SH'
 #!/bin/sh
@@ -128,7 +153,7 @@ while [ -n "$repo" ]; do
 done
 printf 'username=x-access-token\npassword=%s\n' "$token"
 SH
-chmod 755 /usr/local/share/agentbox/bin/claude /usr/local/share/agentbox/bin/gh /usr/local/share/agentbox/git-credential-github
+chmod 755 /usr/local/share/agentbox/bin/claude /usr/local/share/agentbox/bin/gh /usr/local/share/agentbox/bin/git /usr/local/share/agentbox/git-credential-github
 
 cat >> /etc/bash.bashrc <<'SH'
 [ "$PWD" = "$HOME" ] && for d in /workspaces/*/; do cd "$d"; break; done

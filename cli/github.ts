@@ -50,6 +50,21 @@ export async function githubApp(): Promise<GitHubApp | undefined> {
   return { id, key, slug, installation: installation.id, bot: bot.id }
 }
 
+// The developer AGENTBOX_CO_AUTHOR names, with the address GitHub gives every account.
+export async function coAuthor(): Promise<string> {
+  const login = process.env.AGENTBOX_CO_AUTHOR?.trim()
+  if (!login) return ''
+  const without = (why: string) => (console.error(`${why}, so commits in this session name no co-author`), '')
+  const response = await fetch(`${api}/users/${encodeURIComponent(login)}`, {
+    headers: { accept: 'application/vnd.github+json', 'user-agent': 'agentbox' },
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => undefined)
+  if (response?.status === 404) return without(`GitHub has no user ${login}`)
+  if (!response?.ok) return without(`Cannot look up ${login} on GitHub`)
+  const user = (await response.json()) as { id: number; login: string }
+  return `${user.login} <${user.id}+${user.login}@users.noreply.github.com>`
+}
+
 // Its controller only, in the namespace of the sessions' Secrets only.
 const operatorValues = {
   image: { tag: `v${operatorVersion}@${operatorImage}` },

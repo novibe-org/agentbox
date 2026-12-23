@@ -38,5 +38,6 @@ container=$(docker ps -q --filter "label=devcontainer.local_folder=$workspace")
 docker exec -i -u 1000 "$container" sh -c 'umask 077 && mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys' <<KEY
 $SESSION_AUTHORIZED_KEY
 KEY
+if [ -n "$SESSION_CO_AUTHOR" ]; then docker exec -u root "$container" git config --system agentbox.coAuthor "$SESSION_CO_AUTHOR"; fi
 touch "$SESSION_READY_MARKER"
 wait
