@@ -15,7 +15,7 @@ export type GitHubApp = { id: string; key: string; slug: string; installation: n
 
 const base64url = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
 
-function appToken(id: string, key: string): string {
+export function appToken(id: string, key: string): string {
   const now = Math.floor(Date.now() / 1000)
   const unsigned = `${base64url({ alg: 'RS256', typ: 'JWT' })}.${base64url({ iat: now - 60, exp: now + 540, iss: id })}`
   try {
@@ -25,7 +25,7 @@ function appToken(id: string, key: string): string {
   }
 }
 
-async function get<T>(path: string, token?: string): Promise<T> {
+export async function get<T>(path: string, token?: string): Promise<T> {
   const response = await fetch(`${api}${path}`, {
     headers: { accept: 'application/vnd.github+json', 'user-agent': 'agentbox', ...(token && { authorization: `Bearer ${token}` }) },
   }).catch((error: Error) => fail(`Cannot reach GitHub: ${error.message}`))
