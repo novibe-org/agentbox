@@ -124,7 +124,7 @@ model {
     }
     session -> githubToken 'mounts as an optional directory, which Kubernetes keeps current, and passes it on to its dev container'
     session -> claudeToken 'mounts as an optional directory, which Kubernetes keeps current, and passes it on to its dev container'
-    cli -> issueRunner 'installs on the host, and has the host\'s Kubernetes API accept the issue workflow from the host owner only' {
+    cli -> issueRunner 'installs on the host when the developer asks for it, and has the host\'s Kubernetes API accept the issue workflow from the host owner only' {
       technology 'Helm over the SSH tunnel; Kubernetes AuthenticationConfiguration and RBAC'
     }
     issueRunner -> githubAppKey 'has its controller, not its job pods, register it with GitHub with'
