@@ -1,9 +1,10 @@
 // Stands in for GitHub: git over HTTPS and the REST API, as github.com and api.github.com, for the
 // GitHub App "acme-agent", installed on acme/app and acme/workspace but not on acme/billing, and for
-// the developer "dev-42", who can reach every repo. The scenarios block on their commands, so it runs
+// the developer "dev-42", who can reach every repo. Like a GitHub Enterprise Server it also answers under
+// /api/v3, and registers the self-hosted runners of "acme" as GitHub's runner controller asks it to. The scenarios block on their commands, so it runs
 // in a process of its own.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { createVerify, generateKeyPairSync, randomBytes } from 'node:crypto'
+import { createVerify, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
@@ -44,18 +45,21 @@ export function startGitHub(address, trees) {
 
   const git = (repo, ...args) => execFileSync('git', ['-C', join(dir, `${repo}.git`), ...args], { encoding: 'utf8' }).trim()
   const pulls = join(dir, 'pulls.json')
+  const runners = join(dir, 'runners.json')
   return {
     address,
     api: `http://${address}:${apiPort}`,
     certificate: readFileSync(join(dir, 'tls.crt'), 'utf8'),
     privateKey,
     pulls: () => (existsSync(pulls) ? JSON.parse(readFileSync(pulls, 'utf8')) : []),
+    runners: () => (existsSync(runners) ? JSON.parse(readFileSync(runners, 'utf8')) : []),
     branches: (repo) => git(repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n'),
     author: (repo, branch) => git(repo, 'log', '-1', '--format=%an <%ae>', branch),
     coAuthors: (repo, branch) => git(repo, 'log', '-1', '--format=%(trailers:key=Co-authored-by,valueonly)', branch),
     pusher: (repo, branch) => git(repo, 'log', '-g', '-1', '--format=%gn', branch),
     reset() {
       rmSync(pulls, { force: true })
+      rmSync(runners, { force: true })
       for (const repo of repos) for (const branch of this.branches(repo)) if (branch !== 'main') git(repo, 'branch', '-q', '-D', branch)
     },
     stop() {
@@ -77,18 +81,57 @@ function serve(dir, address) {
     return iss === app.id && iat <= now && exp > now && exp - iat <= 660
   }
 
+  const registration = randomBytes(18).toString('hex')
+  const unsigned = [{ alg: 'HS256', typ: 'JWT' }, { exp: Math.floor(Date.now() / 1000) + 86400 }].map((part) => Buffer.from(JSON.stringify(part)).toString('base64url'))
+  const runnerAdmin = [...unsigned, randomBytes(32).toString('base64url')].join('.')
+  const runnersFile = join(dir, 'runners.json')
+
+  // The Actions service, which GitHub's runner controller registers a host's runners with.
+  function actions(route, searchParams, body, credential, answer) {
+    if (credential !== runnerAdmin) return answer(401, { message: 'Bad credentials' })
+    const all = existsSync(runnersFile) ? JSON.parse(readFileSync(runnersFile, 'utf8')) : []
+    const [, method, id, rest = ''] = route.match(/^(\w+) \/_apis\/runtime\/runnerscalesets(?:\/(\d+)(\/.*)?)?$/) ?? []
+    const set = all.find((one) => one.id === Number(id))
+    if (method === 'GET' && !id) {
+      const value = all.filter(({ name }) => name === searchParams.get('name'))
+      return answer(200, { count: value.length, value })
+    }
+    if (method === 'POST' && !id) {
+      const made = { ...JSON.parse(body), id: all.length + 1, runnerGroupName: 'Default', organization: 'acme' }
+      writeFileSync(runnersFile, JSON.stringify([...all, made]))
+      return answer(200, made)
+    }
+    if (method && !set) return answer(404, { message: 'No such runner scale set' })
+    if (method === 'GET' && !rest) return answer(200, set)
+    if (method === 'DELETE' && !rest) {
+      writeFileSync(runnersFile, JSON.stringify(all.filter((one) => one !== set)))
+      return answer(204)
+    }
+    const statistics = { totalAvailableJobs: 0, totalAcquiredJobs: 0, totalAssignedJobs: 0, totalRunningJobs: 0, totalRegisteredRunners: 0, totalBusyRunners: 0, totalIdleRunners: 0 }
+    const session = { sessionId: randomUUID(), ownerName: set?.name, runnerScaleSet: set, messageQueueUrl: `http://${address}:${apiPort}/_apis/messages`, messageQueueAccessToken: runnerAdmin, statistics }
+    if (method === 'DELETE' && rest.startsWith('/sessions')) return answer(204)
+    if (rest.startsWith('/sessions')) return answer(200, session)
+    // A long poll without a job.
+    if (route === 'GET /_apis/messages') return setTimeout(answer, 20_000, 202)
+    answer(404, { message: 'Not Found' })
+  }
+
   function api(request, body, answer) {
-    const { pathname, searchParams } = new URL(request.url, 'https://api.github.com')
-    const credential = request.headers.authorization?.replace(/^(token|bearer) /i, '')
+    const { pathname: path, searchParams } = new URL(request.url, 'https://api.github.com')
+    const pathname = path.replace(/^\/api\/v3/, '')
+    const credential = request.headers.authorization?.replace(/^(token|bearer|remoteauth) /i, '')
     const user = tokens.get(credential)
     const route = `${request.method} ${decodeURIComponent(pathname)}`
     if (route === `GET /users/${app.slug}[bot]`) return answer(200, { login: `${app.slug}[bot]`, id: app.bot })
     if (route === `GET /users/${developer.login}`) return answer(200, { login: developer.login, id: developer.id })
+    if (pathname.startsWith('/_apis/')) return actions(route.replace(/\/$/, ''), searchParams, body, credential, answer)
+    if (route === 'POST /actions/runner-registration' && credential === registration) return answer(200, { url: `http://${address}:${apiPort}/`, token: runnerAdmin })
     if (pathname.startsWith('/users/')) return answer(404, { message: 'Not Found' })
     if (pathname.startsWith('/app')) {
       if (!isApp(credential)) return answer(401, { message: 'A JSON web token could not be decoded' })
       if (route === 'GET /app') return answer(200, { slug: app.slug })
       if (route === 'GET /app/installations') return answer(200, [{ id: app.installation, account: { login: 'acme' } }])
+      if (route === `GET /app/installations/${app.installation}`) return answer(200, { id: app.installation, account: { login: 'acme' } })
       if (route === `POST /app/installations/${app.installation}/access_tokens`) {
         const token = `ghs_${randomBytes(18).toString('hex')}`
         tokens.set(token, { login: `${app.slug}[bot]`, repos: installedOn })
@@ -98,6 +141,9 @@ function serve(dir, address) {
     if (!user) return answer(401, { message: 'Bad credentials' })
     if (route === 'GET /') return answer(200, {})
     if (route === 'POST /graphql') return answer(200, { data: { viewer: { login: user.login } } })
+    if (route === 'POST /orgs/acme/actions/runners/registration-token' && user.login === `${app.slug}[bot]`) {
+      return answer(201, { token: registration, expires_at: new Date(Date.now() + 3600e3).toISOString() })
+    }
     if (route === 'DELETE /installation/token') {
       tokens.delete(credential)
       return answer(204)

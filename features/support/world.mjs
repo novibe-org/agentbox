@@ -86,6 +86,10 @@ AfterAll(() => {
 
 function reset() {
   if (spawnSync('sh', ['-c', 'command -v k3s']).status === 0) {
+    // The controller has to outlive the runners it unregisters.
+    const uninstall = (release, namespace) => `helm --kubeconfig /etc/rancher/k3s/k3s.yaml uninstall ${release} -n ${namespace} --ignore-not-found --wait --timeout 2m`
+    spawnSync('sudo', ['sh', '-c', `${uninstall('devbox', 'arc-runners')}; ${uninstall('arc', 'arc-systems')}`], { stdio: 'ignore' })
+    spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'namespace', 'arc-runners', 'arc-systems', '--ignore-not-found', '--timeout=2m'], { stdio: 'ignore' })
     spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'sandbox', '--all', '--wait=true'], { stdio: 'ignore' })
     spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'externalsecret,githubaccesstoken', '--all', '--wait=true'], { stdio: 'ignore' })
     execFileSync('sudo', ['k3s', 'kubectl', 'delete', 'pod,pvc,configmap,secret', '--all', '--wait=true'], { stdio: 'ignore' })
@@ -118,6 +122,8 @@ After(function ({ result }) {
     const pods = spawnSync('sudo', ['k3s', 'kubectl', 'describe', 'pods'], { encoding: 'utf8' })
     const logs = spawnSync('sudo', ['k3s', 'kubectl', 'logs', '-l', 'agentbox.session', '--tail', '40'], { encoding: 'utf8' })
     console.error(`--- session pods\n${pods.stdout}${logs.stdout}${logs.stderr}`)
+    const runners = spawnSync('sudo', ['sh', '-c', 'k3s kubectl -n arc-runners get autoscalingrunnerset -o yaml; k3s kubectl -n arc-systems get pods; k3s kubectl -n arc-systems logs --all-containers --prefix --tail 40 -l app.kubernetes.io/part-of=gha-rs-controller; k3s kubectl -n arc-systems get events'], { encoding: 'utf8' })
+    console.error(`--- runners\n${runners.stdout}${runners.stderr}`)
     const sessions = join(home, '.agentbox/sessions')
     for (const session of existsSync(sessions) ? readdirSync(sessions) : []) {
       const ssh = spawnSync('ssh', ['-v', `${session}.agentbox`, 'true'], { env: this.env, encoding: 'utf8', input: '' })
@@ -147,6 +153,7 @@ class World {
     }
     delete this.env.AGENTBOX_MACHINE
     delete this.env.GITHUB_API_URL
+    delete this.env.GITHUB_SERVER_URL
   }
 
   agentbox(...args) {
