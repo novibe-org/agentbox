@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [features-build, token-later, token-and-timed, session-creation, host-creation, listing-removal, github-app, github-login, start-failure, co-author, other]
+        group: [features-build, token-later, token-and-timed, session-creation, host-creation, listing-removal, github-app, github-login, start-failure, co-author, issues, other]
     env:
       SCENARIOS: |
         features-build: A new session opens with the workspace set up
@@ -46,6 +46,9 @@ jobs:
         co-author: The developer who started a session is co-author of its commits
         co-author: Without a co-author set, the GitHub user in the developer's git config is used
         co-author: A co-author GitHub does not know is left out, with a warning
+        issues: The developer's host takes issues once they ask for it
+        issues: NoVibe starts on an issue the developer labels
+        issues: An issue someone else labels does not start on the developer's host
         start-failure: A session from a repo that does not exist is refused
         start-failure: A session whose image cannot be pulled is given up after 2 minutes
     steps:
@@ -78,7 +81,13 @@ jobs:
           IMAGE=$ref perl -pi -e 's|^image: .*|image: $ENV{IMAGE}|' chart/values.yaml
           images/standard/build localhost:5000/agentbox/devcontainer:ci
           docker push -q localhost:5000/agentbox/devcontainer:ci
+          STANDARD=$runner:5000/agentbox/devcontainer:ci perl -pi -e 's|^standardImage: .*|standardImage: $ENV{STANDARD}|' chart/values.yaml
           echo "AGENTBOX_TEST_STANDARD_IMAGE=$runner:5000/agentbox/devcontainer:ci" >> "$GITHUB_ENV"
+      - name: Install act, which runs the issue workflow
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/act.tar.gz" https://github.com/nektos/act/releases/download/v0.2.99/act_Linux_x86_64.tar.gz
+          echo "244abf6b011257ae959be907d618a8243863991020190c9107e151b545e32cdd  $RUNNER_TEMP/act.tar.gz" | sha256sum -c
+          sudo tar -xzf "$RUNNER_TEMP/act.tar.gz" -C /usr/local/bin act
       - run: npm run build
       - run: helm version --short && kubectl version --client
       - run: |

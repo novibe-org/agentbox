@@ -1,0 +1,37 @@
+name: issue
+
+# Starts a session for a labelled issue on the host of whoever set the label. Called from other repos; see
+# the README. The host's Kubernetes API takes this job for what GitHub signs it to be (ADR 0010).
+on: workflow_call
+
+permissions: {}
+
+jobs:
+  session:
+    if: github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'novibe'
+    runs-on: agentbox-${{ github.actor }}
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - name: Start the session
+        shell: bash
+        run: |
+          identity=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=agentbox:$AGENTBOX_HOST" | jq -er .value)
+          echo "::add-mask::$identity"
+          kubernetes() {
+            curl -sS --fail-with-body --cacert /etc/agentbox/ca.crt -H "Authorization: Bearer $identity" -H 'Content-Type: application/json' "https://kubernetes.default.svc$1" "${@:2}"
+          }
+          # The host's own session template, with this issue in it. The issue's text goes in last, as data.
+          kubernetes /api/v1/namespaces/default/configmaps/issue-session | jq --slurpfile event "$GITHUB_EVENT_PATH" '
+            $event[0] as {$repository, $issue} |
+            ("\($repository.name[:50])-\($issue.number)" | ascii_downcase | gsub("[^a-z0-9-]"; "-") | sub("^-+"; "")) as $id |
+            .data["session.json"] | fromjson | map(
+              walk(if type == "string" then
+                gsub("agentbox-issue-session"; $id) | gsub("agentbox-issue-repository"; $repository.full_name) |
+                gsub("agentbox-issue-number"; "\($issue.number)")
+              else . end) |
+              if .kind == "ConfigMap" then .data["issue.md"] = "# \($issue.title)\n\n\($issue.body // "")\n" else . end)' > session.json
+          jq 'map(select(.kind == "ConfigMap"))[0]' session.json | kubernetes /api/v1/namespaces/default/configmaps -o /dev/null --data-binary @-
+          jq 'map(select(.kind == "Sandbox"))[0]' session.json | kubernetes /apis/agents.x-k8s.io/v1beta1/namespaces/default/sandboxes -o /dev/null --data-binary @-
+          echo "Started session $(jq -r '.[0].metadata.labels["agentbox.session"]' session.json) on $AGENTBOX_HOST"

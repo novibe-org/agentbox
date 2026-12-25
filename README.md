@@ -200,6 +200,45 @@ Sessions created before `--host` have no record and go to `AGENTBOX_MACHINE`. So
 
 `AGENTBOX_PUBKEY` must match the key SSH offers to `*.agentbox`. If you use another key, set both the variable and an `IdentityFile` with `IdentitiesOnly yes` in the `*.agentbox` block.
 
+## Sessions from GitHub issues
+
+A host can start a session when you put the label `novibe` on a GitHub issue, whoever wrote the issue. It takes only the issues you label yourself, so several people can each have a host of their own for the same repo.
+
+The host needs a [GitHub App](#github-with-your-github-app) installed on an organization, with the organization permission "Self-hosted runners: read and write". Then have the host take issues:
+
+```bash
+agentbox host update devbox --runner
+```
+
+It installs GitHub's [Actions Runner Controller](https://github.com/actions/actions-runner-controller) on the host and registers it as a runner of the organization, and has the host's Kubernetes API start a session only for agentbox's own workflow, started by your label; see [ADR 0010](docs/adrs/0010-a-host-trusts-githubs-signed-job-identity-not-its-runner.md). Your GitHub name comes from `AGENTBOX_CO_AUTHOR`, or `github.user` in your git config; whoever it names can start sessions with your Claude token, and the command says who that is. The first time, this restarts the host's Kubernetes API; sessions keep running.
+
+In each repo, create the label `novibe` and add this workflow on the default branch, with the version of agentbox that updated the host:
+
+```yaml
+name: novibe
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  id-token: write
+
+jobs:
+  issue:
+    uses: novibe-org/agentbox/.github/workflows/issue.yml@vX.Y.Z
+```
+
+Each `agentbox host update devbox --runner` has the host accept the repos the GitHub App is installed on at that time, and the workflow of that agentbox version. Run it again after installing the app on another repo and after an upgrade, and move the version in the repos along. Install the app on selected repos rather than on all: the host runs the dev container of a repo it takes issues from, with your Claude token in it.
+
+A label on issue 12 of `acme/app` starts session `app-12`, which comments on the issue that NoVibe has started. The session is a clone of the issue's repo, in the repo's own dev container or else the [standard one](#the-standard-dev-container). `agentbox open app-12` opens it once its dev container is up, and hands the issue to Claude Code with the [NoVibe](https://github.com/novibe-org/novibe) plugin, which the host's Claude Code needs to have.
+
+The repo has to be public: the host clones it without a login. Hosts of one organization need different names, as GitHub tells its runners apart by them.
+
+A label that an issue template sets counts as yours when you file the issue. To start again on an issue, remove its session and set the label again: the host refuses a job that is run again.
+
+For public repos, the organization has to let public repos use its runners: Settings > Actions > Runner groups > Default. Have it require approval for the workflows of all outside contributors, too, as a workflow of theirs could otherwise run in an empty container on your host.
+
 ## Log in once
 
 The logins live on the host, not in the container, so the first session sets them up for every later one. A private workspace repo needs the GitHub login before its first session, as the host clones it: log in on the host once with `ssh -t devbox GH_CONFIG_DIR=/var/lib/agentbox/gh gh auth login`.

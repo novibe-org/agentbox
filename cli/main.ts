@@ -50,10 +50,11 @@ const host = program.command('host').description('manage the hosts that run sess
 
 host
   .command('update')
-  .description('check that a host runs sessions of this agentbox, give it CLAUDE_CODE_OAUTH_TOKEN when set, and with --tailnet put it on your tailnet')
+  .description('check that a host runs sessions of this agentbox, give it CLAUDE_CODE_OAUTH_TOKEN when set, with --runner have it take issues, and with --tailnet put it on your tailnet')
   .argument('<name>')
   .option('--tailnet', 'put the host on your tailnet and close it to the internet; its sessions keep running')
-  .action((name: string, options: { tailnet?: boolean }) => updateHost(name, options.tailnet ?? false))
+  .option('--runner', 'have the host take the issues you label, as a self-hosted runner of the organization its GitHub App is installed on')
+  .action((name: string, options: { tailnet?: boolean; runner?: boolean }) => updateHost(name, options))
 
 host
   .command('create')

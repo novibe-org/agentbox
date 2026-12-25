@@ -26,6 +26,25 @@ export function repoSource(spec: string): { repository: string; branch?: string 
   return fail(`Not a git URL or GitHub owner/name: ${spec}`)
 }
 
+// A session started for an issue has no record here until the developer first asks for it.
+async function findSession(id: string): Promise<string | undefined> {
+  const record = join(sessions, id)
+  if (existsSync(record) || !existsSync(hosts)) return
+  for (const host of readdirSync(hosts).filter(hasGitHubApp).sort()) {
+    const found = await withCluster(host, async (cluster) => listSessionsOn(cluster)).catch((error: unknown) => {
+      if (error instanceof Exit) return []
+      throw error
+    })
+    if (found.some((session) => session.id === id)) return host
+  }
+}
+
+function recordSession(id: string, host: string): void {
+  mkdirSync(sessions, { recursive: true })
+  writeFileSync(join(sessions, id), `${host}\n`)
+  writeSshConfig()
+}
+
 // Sessions on a host with a GitHub App get no way to GitHub as the developer, such as their SSH agent.
 const agentForwarding = (id: string) => (hasGitHubApp(sessionHost(id)) ? [] : ['-A'])
 
@@ -62,12 +81,14 @@ function openInCmux(id: string): never {
   process.exit(0)
 }
 
+export const publicKey = () => readFileSync(process.env.AGENTBOX_PUBKEY || join(home, '.ssh/id_ed25519.pub'), 'utf8').trim()
+
 export async function newSession(id: string, repo: string | undefined, host: string | undefined): Promise<never> {
   sessionId(id)
   const record = join(sessions, id)
   const m = host ? hostName(host) : machine()
   const source = repoSource(repo || process.env.AGENTBOX_REPO || run('git', ['remote', 'get-url', 'origin']).trim())
-  const authorizedKey = readFileSync(process.env.AGENTBOX_PUBKEY || join(home, '.ssh/id_ed25519.pub'), 'utf8').trim()
+  const authorizedKey = publicKey()
   const taken = (): never => fail(`Session ${id} already exists on ${readFileSync(record, 'utf8').trim()}`)
   if (existsSync(record)) taken()
   const app = hasGitHubApp(m)
@@ -106,8 +127,16 @@ export async function newSession(id: string, repo: string | undefined, host: str
   openSession(id)
 }
 
-export function openExisting(id: string): never {
-  openSession(sessionId(id))
+export async function openExisting(id: string): Promise<never> {
+  const host = await findSession(sessionId(id))
+  if (host) {
+    // The comment on the issue can be read before the dev container is built.
+    console.log(`Waiting for ${id} on ${host} to be set up`)
+    const setUp = await withCluster(host, (cluster) => awaitSetup(cluster, id))
+    if (setUp.outcome !== 'ready') fail(`Session ${id} was not set up: ${setUp.outcome}\n${setUp.reason}\nRemove it with: agentbox rm ${id}`)
+    recordSession(id, host)
+  }
+  return openSession(id)
 }
 
 export async function listSessions(): Promise<void> {
@@ -132,8 +161,7 @@ export async function listSessions(): Promise<void> {
 }
 
 export async function removeSession(id: string): Promise<void> {
-  sessionId(id)
-  const m = sessionHost(id)
+  const m = (await findSession(sessionId(id))) ?? sessionHost(id)
   const removed = await withCluster(m, async (cluster) => removeSessionFrom(cluster, id))
   if (removed.outcome === 'missing') fail(`${m} has no session ${id}`)
   if (removed.outcome === 'lost') fail(`Session ${id} has lost its container, so its work cannot be checked; its workspace stays on ${m}`)

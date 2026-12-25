@@ -56,6 +56,11 @@ Given('the developer has host {string} with their GitHub App "acme-agent", insta
   createHostWithApp(this, host)
 })
 
+Given('developer {string} has host {string} with their GitHub App "acme-agent", installed on "acme\\/app"', function (login, host) {
+  this.env.AGENTBOX_CO_AUTHOR = login
+  createHostWithApp(this, host)
+})
+
 Given('the developer has host {string} with their GitHub App "acme-agent", not installed on "acme\\/billing"', function (host) {
   createHostWithApp(this, host)
 })

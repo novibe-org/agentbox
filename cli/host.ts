@@ -7,6 +7,7 @@ import { fail, onPath, run, succeeds } from '../lib/process.ts'
 import { fetchKubeconfig, withCluster } from './cluster.ts'
 import { giveGitHubApp, githubApp } from './github.ts'
 import { hosts } from './paths.ts'
+import { giveRunner } from './runner.ts'
 import { writeSshConfig } from './ssh.ts'
 
 export const providers = ['hetzner']
@@ -162,12 +163,13 @@ function requireTailnetAccess(): void {
 }
 
 // The firewall closes only once the host answers over the tailnet, so the developer is never locked out.
-export async function updateHost(name: string, tailnet: boolean): Promise<void> {
+export async function updateHost(name: string, { tailnet = false, runner = false }: { tailnet?: boolean; runner?: boolean }): Promise<void> {
   hostName(name)
   const d = join(hosts, name)
   if (!existsSync(d)) fail(`No host ${name}: agentbox host create ${name} --provider hetzner`)
   if (!existsSync(join(d, 'kubeconfig'))) fail(`${name} is too old to run sessions: it was created by an agentbox before 0.5, so create it again`)
   await giveClaudeToken(name)
+  if (runner) await giveRunner(name)
   if (!tailnet) return console.log(`${name} is up to date`)
   requireTailnetAccess()
   if (readFileSync(join(d, 'main.tf'), 'utf8').includes('module "tailnet"')) return console.log(`${name} is on your tailnet`)

@@ -9,6 +9,12 @@ authorizedKey: ""
 githubApp: false
 # Co-author of every commit in the session, as "name <address>"
 coAuthor: ""
+# The issue the session is for, as owner/name/issues/number; none when empty
+issue: ""
+# GitHub's REST API, where the session comments on its issue
+githubApi: https://api.github.com
+# Dev container of a session for an issue whose repo has none
+standardImage: ghcr.io/novibe-org/agentbox/devcontainer:3
 # Size of the volume that holds the workspace clone
 workspaceSize: 10Gi
 # Files the session pod creates when its setup is done or has failed; the CLI sets them

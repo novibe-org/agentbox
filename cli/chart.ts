@@ -17,6 +17,25 @@ const setupCheckMs = 3000
 const imagePullMs = 2 * 60 * 1000
 
 export type SessionValues = { repository: string; branch: string; authorizedKey: string; githubApp: boolean; coAuthor: string }
+// What the issue workflow puts an issue's own values in place of.
+export const issuePlaceholders = { id: 'agentbox-issue-session', repository: 'agentbox-issue-repository', number: 'agentbox-issue-number' }
+
+export type KubernetesObject = { kind: string; metadata: { name: string }; data?: Record<string, string>; spec?: Record<string, unknown> }
+
+// A session as Kubernetes objects, for the issue workflow to create: it has no Helm, which would need to
+// read every Secret beside the sessions.
+export function sessionTemplate(cluster: Cluster, values: Omit<SessionValues, 'repository' | 'branch'>, server: string, githubApi: string): KubernetesObject[] {
+  const { id, repository, number } = issuePlaceholders
+  const own = { repository: `${server}/${repository}.git`, issue: `${repository}/issues/${number}` }
+  const manifest = withChart((dir) => {
+    const valuesFile = join(dir, 'values.json')
+    writeFileSync(valuesFile, JSON.stringify({ ...values, ...own, githubApi, readyMarker, notClonedMarker, failedMarker }))
+    return cluster.run('helm', ['template', id, dir, '-f', valuesFile])
+  })
+  const objects = cluster.run('kubectl', ['create', '--dry-run=client', '-o', 'json', '-f', '-'], manifest)
+  return JSON.parse(`[${objects.replace(/^\}\s*^\{/gm, '},{')}]`) as KubernetesObject[]
+}
+
 export type Installed = { outcome: 'installed' } | { outcome: 'taken' } | { outcome: 'refused'; reason: string }
 
 // The chart is part of the binary, so a session always matches the CLI that created it.
@@ -94,7 +113,9 @@ export function discardSession(cluster: Cluster, id: string): void {
 }
 
 // Lists, inside the dev container, each repo of the workspace with work not yet pushed.
-const unpushedWork = (id: string) => `c=$(docker ps -q --filter label=devcontainer.local_folder=/workspaces/${id})
+// A session whose repo could not be cloned has none.
+const unpushedWork = (id: string) => `[ ! -f ${notClonedMarker} ] || [ -d /workspaces/${id}/.git ] || exit 0
+c=$(docker ps -q --filter label=devcontainer.local_folder=/workspaces/${id})
 [ -n "$c" ] || exit 3
 docker exec -u 1000 -w /workspaces/${id} "$c" sh -c '
 for repo in . $(find projects -mindepth 2 -maxdepth 2 -name .git 2>/dev/null | sed "s|/.git$||"); do
@@ -104,12 +125,15 @@ done'`
 export type Removed = { outcome: 'removed' } | { outcome: 'missing' } | { outcome: 'lost' } | { outcome: 'unpushed'; repos: string[] }
 
 export function removeSessionFrom(cluster: Cluster, id: string): Removed {
-  if (cluster.attempt('helm', ['status', id]).status !== 0) return { outcome: 'missing' }
+  const release = cluster.attempt('helm', ['status', id]).status === 0
+  if (!release && !listSessionsOn(cluster).some((session) => session.id === id)) return { outcome: 'missing' }
   const checked = cluster.attempt('kubectl', ['exec', id, '--', 'sh', '-c', unpushedWork(id)])
   if (checked.status === 3) return { outcome: 'lost' }
   if (checked.status !== 0) fail(`Cannot check the work in ${id}: ${checked.stderr.trim()}`)
   const repos = checked.stdout.split('\n').filter(Boolean)
   if (repos.length) return { outcome: 'unpushed', repos }
-  cluster.run('helm', ['uninstall', id, '--wait'])
+  // A session started for an issue is no Helm release.
+  if (release) cluster.run('helm', ['uninstall', id, '--wait'])
+  else cluster.run('kubectl', ['delete', `sandbox/${id}`, `configmap/${id}-setup`, '--ignore-not-found', '--cascade=foreground'])
   return { outcome: 'removed' }
 }

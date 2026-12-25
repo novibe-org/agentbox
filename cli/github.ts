@@ -5,7 +5,7 @@ import { attempt, fail, onPath } from '../lib/process.ts'
 import { withCluster } from './cluster.ts'
 import { hosts } from './paths.ts'
 
-const api = process.env.GITHUB_API_URL || 'https://api.github.com'
+export const api = process.env.GITHUB_API_URL || 'https://api.github.com'
 
 const operatorVersion = '2.15.0'
 const operatorChart = 'sha256:839666a0c7dd395b4c6bdc616e31b3a839407afbedf33620696578ab6f2268cb'
@@ -25,7 +25,7 @@ function appToken(id: string, key: string): string {
   }
 }
 
-async function get<T>(path: string, token?: string): Promise<T> {
+export async function get<T>(path: string, token?: string): Promise<T> {
   const response = await fetch(`${api}${path}`, {
     headers: { accept: 'application/vnd.github+json', 'user-agent': 'agentbox', ...(token && { authorization: `Bearer ${token}` }) },
   }).catch((error: Error) => fail(`Cannot reach GitHub: ${error.message}`))
@@ -50,11 +50,14 @@ export async function githubApp(): Promise<GitHubApp | undefined> {
   return { id, key, slug, installation: installation.id, bot: bot.id }
 }
 
+// The GitHub name of the developer, from AGENTBOX_CO_AUTHOR or their git config.
+export const developerLogin = () => (process.env.AGENTBOX_CO_AUTHOR ?? gitHubUser()).trim()
+
 const gitHubUser = () => (onPath('git') ? attempt('git', ['config', 'github.user']).stdout : '')
 
 // The developer AGENTBOX_CO_AUTHOR or their git config names, with the address GitHub gives every account.
 export async function coAuthor(): Promise<string> {
-  const login = (process.env.AGENTBOX_CO_AUTHOR ?? gitHubUser()).trim()
+  const login = developerLogin()
   if (!login) return ''
   const without = (why: string) => (console.error(`${why}, so commits in this session name no co-author`), '')
   const response = await fetch(`${api}/users/${encodeURIComponent(login)}`, {
