@@ -20,6 +20,7 @@ const kubectl = (args, input) => spawnSync('sudo', ['k3s', 'kubectl', ...args], 
 
 // The host has the GitHub App already, so its key is not asked for again.
 function takeIssues(world, login, host) {
+  trustGitHub(world)
   world.env.AGENTBOX_CO_AUTHOR = login
   delete world.env.GITHUB_APP_ID
   delete world.env.GITHUB_APP_PRIVATE_KEY
@@ -27,12 +28,12 @@ function takeIssues(world, login, host) {
   return world.agentbox('host', 'update', host, '--runner')
 }
 
-// The host finds the stand-in where GitHub publishes the keys it signs identities with.
+// The host finds the stand-in where GitHub publishes the keys it signs identities with. Its Kubernetes API
+// reads the certificates it trusts only when it starts, so this comes before it is told of GitHub.
 function trustGitHub(world) {
   const trust = `cat > /usr/local/share/ca-certificates/agentbox-github.crt && update-ca-certificates >/dev/null 2>&1
 grep -q ${world.github.issuer} /etc/hosts || echo "${world.github.address} ${world.github.issuer}" >> /etc/hosts`
   succeeded(spawnSync('sudo', ['sh', '-c', trust], { input: world.github.certificate, encoding: 'utf8' }))
-  world.unblock.push(() => spawnSync('sudo', ['sed', '-i', `/${world.github.issuer}/d`, '/etc/hosts']))
 }
 
 // Does what GitHub and its runner do with a labelled issue: the workflow the README gives a repo runs in
@@ -102,7 +103,6 @@ Then('GitHub lists {string} as a runner of {string}', function (host, organizati
 Given('developer {string} has host {string}, which takes issues from "acme"', function (login, host) {
   Object.assign(this.env, { GITHUB_API_URL: this.github.api, GITHUB_APP_ID: app.id, GITHUB_APP_PRIVATE_KEY: this.github.privateKey })
   succeeded(this.agentbox('host', 'create', host, '--provider', 'hetzner'))
-  trustGitHub(this)
   succeeded(takeIssues(this, login, host))
 })
 
@@ -148,12 +148,15 @@ When('{string} files issue {int} {string} on "acme\\/app" with the label {string
   assert.doesNotMatch(log(this), /Start the session/, 'the job was sent to this host')
   const { address } = this.github
   const closed = (port) => `! timeout 3 bash -c '</dev/tcp/${address}/${port}' 2>/dev/null`
+  const since = `@${Math.floor(Date.now() / 1000)}`
   const probe = `{ ${closed(22)} && ${closed(10250)} && echo 'the host is closed to jobs'; }`
   label(this, login, name, issue, { runsOn: `agentbox-${login}`, probe })
   assert.match(log(this), /the host is closed to jobs/)
   assert.match(log(this), /Start the session/)
   assert.match(log(this), /returned error: 401/)
   assert.notEqual(this.run.status, 0)
+  const refusals = spawnSync('sudo', ['journalctl', '-u', 'k3s', '--since', since, '--no-pager'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }).stdout
+  assert.match(refusals, /the job was not started by the owner of the host/)
 })
 
 Then('issue {int} has no comment by "acme-agent"', function (number) {

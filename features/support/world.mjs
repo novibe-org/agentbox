@@ -122,7 +122,7 @@ After(function ({ result }) {
     const pods = spawnSync('sudo', ['k3s', 'kubectl', 'describe', 'pods'], { encoding: 'utf8' })
     const logs = spawnSync('sudo', ['k3s', 'kubectl', 'logs', '-l', 'agentbox.session', '--tail', '40'], { encoding: 'utf8' })
     console.error(`--- session pods\n${pods.stdout}${logs.stdout}${logs.stderr}`)
-    const runners = spawnSync('sudo', ['sh', '-c', 'k3s kubectl -n arc-runners get autoscalingrunnerset -o yaml; k3s kubectl -n arc-systems get pods; k3s kubectl -n arc-systems logs --all-containers --prefix --tail 40 -l app.kubernetes.io/part-of=gha-rs-controller; k3s kubectl -n arc-systems get events'], { encoding: 'utf8' })
+    const runners = spawnSync('sudo', ['sh', '-c', 'k3s kubectl -n arc-runners get autoscalingrunnerset -o yaml; k3s kubectl -n arc-systems get pods; k3s kubectl -n arc-systems logs --all-containers --prefix --tail 40 -l app.kubernetes.io/part-of=gha-rs-controller; k3s kubectl -n arc-systems get events; journalctl -u k3s --no-pager | grep -i "unable to authenticate\|oidc" | tail -5 | sed -E "s/eyJ[A-Za-z0-9._-]+/[token]/g"'], { encoding: 'utf8' })
     console.error(`--- runners\n${runners.stdout}${runners.stderr}`)
     const sessions = join(home, '.agentbox/sessions')
     for (const session of existsSync(sessions) ? readdirSync(sessions) : []) {
