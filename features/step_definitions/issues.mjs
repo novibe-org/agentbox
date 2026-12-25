@@ -71,7 +71,7 @@ function label(world, login, name, issue, { runsOn, probe = 'true' } = {}) {
     job_workflow_ref: `novibe-org/agentbox/.github/workflows/issue.yml@refs/tags/v${version}`,
   }
   const act = [
-    './act', 'issues', '--eventpath', 'event.json', '--directory', 'app', '--actor', login,
+    './act', 'issues', '--eventpath', '/tmp/job/event.json', '--directory', 'app', '--actor', login,
     ...(runsOn ? [runsOn] : (runner.labels ?? []).map((one) => one.name)).flatMap((wanted) => ['--platform', `${wanted}=-self-hosted`]),
     '--local-repository', 'novibe-org/agentbox@vX.Y.Z=/tmp/job/agentbox',
     '--env', `ACTIONS_ID_TOKEN_REQUEST_URL=${world.github.identityUrl(claims)}`, '--env', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN=test',
