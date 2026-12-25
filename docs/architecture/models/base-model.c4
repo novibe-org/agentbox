@@ -55,7 +55,7 @@ model {
       technology 'Helm'
     }
     session = application 'Session' {
-      description 'One Sandbox per session, a Sysbox pod with its own volume, which clones the workspace repo and runs its dev container in its own Docker.'
+      description 'One Sandbox per session, a Sysbox pod with its own volume, which clones the workspace repo and runs its dev container in its own Docker; one started for an issue hands it to Claude Code\'s NoVibe plugin.'
       technology 'Agent Sandbox, Sysbox, Dev Container CLI, Docker, sshd'
     }
     claudeToken = store 'Claude token' {
@@ -129,9 +129,9 @@ model {
     session -> githubToken 'mounts as an optional directory, which Kubernetes keeps current, and passes it on to its dev container'
     session -> claudeToken 'mounts as an optional directory, which Kubernetes keeps current, and passes it on to its dev container'
     cli -> issueRunner 'installs on the host when the developer asks for it, and has the host\'s Kubernetes API accept the issue workflow from the host owner only' {
-      technology 'Helm over the SSH tunnel; Kubernetes AuthenticationConfiguration and RBAC'
+      technology 'Helm over the SSH tunnel; Kubernetes AuthenticationConfiguration, written over SSH, RBAC and ValidatingAdmissionPolicy'
     }
-    issueRunner -> githubAppKey 'has its controller, not its job pods, register it with GitHub with'
+    issueRunner -> githubAppKey 'has its controller, not its job pods, register it with GitHub with, from a copy the host keeps beside the runners'
     issueRunner -> issueWorkflow 'runs'
     cli -> sessionTemplate 'renders the session chart into, with the developer\'s public key and co-author'
     issueWorkflow -> sessionTemplate 'reads, and puts the issue in'
@@ -141,7 +141,7 @@ model {
     session -> feature 'is built with, and gives the co-author that its git commit adds to'
     feature -> githubToken 'has git and the GitHub CLI read at each use'
     sessionChart -> sessionImage 'runs each session pod from, pinned by the digest of the CLI\'s release'
-    session -> standardImage 'runs the dev container from, for a workspace that names it, building nothing'
+    session -> standardImage 'runs the dev container from, for a workspace that names it or an issue\'s repo that has none, building nothing'
     standardImage -> feature 'is built with, beside the Features of Claude Code and the GitHub CLI'
     feature -> claudeToken 'has Claude Code read at each start, ahead of the login in the shared Claude directory'
   }
@@ -162,7 +162,7 @@ model {
   agentbox.session -> github 'clones the workspace repo and its repos from, and pushes to' {
     technology 'HTTPS; the workspace repo without a login on a host with a GitHub App, everything else with the GitHub App token or the shared GitHub login if there is one'
   }
-  agentbox.session -> github 'comments on the issue it was started for, and opens its draft pull request, on' {
+  agentbox.session -> github 'comments on the issue it was started for on' {
     technology 'GitHub REST API, with the GitHub App token'
   }
   agentbox.issueRunner -> github 'waits for jobs from' {

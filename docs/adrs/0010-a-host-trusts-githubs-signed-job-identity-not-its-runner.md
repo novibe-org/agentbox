@@ -28,9 +28,9 @@ A label on a GitHub issue is to start a session on the host owner's own host, wh
 
 Chosen option: "A runner without rights, and a Kubernetes API that checks GitHub's OpenID Connect token of the job", because the check then does not run where the untrusted code runs, and both sides of it are existing standards.
 
-The Actions Runner Controller runs each job in a new pod that holds no credential of the host, and that a NetworkPolicy keeps from the sessions, the host and the tailnet, apart from the Kubernetes API. The API accepts a job's token only when GitHub signed it for this host (`aud`), and its claims name the host owner's account (`actor_id`, which survives a renamed login), an issue as the event (`event_name`) and agentbox's reusable workflow at the release the host was given (`job_workflow_ref`). RBAC lets that identity read the host's session template and create a session from it, and nothing else. It does not use Helm, which keeps its releases in Secrets and would need to list every Secret beside the sessions. The agent runs in the session, never in the job.
+The Actions Runner Controller runs each job in a new pod that holds no credential of the host, and that a NetworkPolicy keeps from the sessions, the host and the tailnet, apart from the Kubernetes API. The API accepts a job's token only when GitHub signed it for this host (`aud`), and its claims name the host owner's account (`actor_id`, which survives a renamed login), an issue as the event (`event_name`), the first attempt of the run (`run_attempt`), a repo the host's GitHub App is installed on (`repository_id`) and agentbox's reusable workflow at the release the host was given (`job_workflow_ref`). RBAC lets that identity read the host's session template and create a session from it, and nothing else. As creating a pod is as good as being root on the host, a ValidatingAdmissionPolicy compares what it creates with the template, for an issue of the repo in the token. It does not use Helm, which keeps its releases in Secrets and would need to list every Secret beside the sessions. The agent runs in the session, never in the job.
 
-It refines ADR 0007 and ADR 0009, and shaped the views `containers`, `deployment` and `startSessionFromIssue`.
+It refines ADR 0007 and ADR 0009: the runner's controller reads the GitHub App's key from a copy in its own namespace, made on the host. It departs from ADR 0006 in one point: the CLI configures k3s over SSH and not through OpenTofu, as the configuration names the developer and their repos and changes with them. It shaped the views `containers`, `deployment` and `startSessionFromIssue`.
 
 ### Consequences
 
@@ -41,12 +41,13 @@ It refines ADR 0007 and ADR 0009, and shaped the views `containers`, `deployment
 * Bad, because the GitHub App needs the organization permission to manage self-hosted runners, and the organization has to allow its runners to public repos, which GitHub advises against
 * Bad, because the agentbox repo is trusted: whoever can move its release tags can start sessions on the hosts that accept them
 * Bad, because a session started for an issue is no Helm release, so the CLI removes it in its own way
-* Bad, because a host accepts one release of the workflow, so host and calling repos move to a new one together
-* Bad, because a host created before this needs its Kubernetes API restarted once with the new configuration
+* Bad, because a host accepts one release of the workflow and the repos the app had when it was updated, so a new release or repo needs the host updated again
+* Bad, because a host's Kubernetes API restarts the first time it is told to take issues
+* Bad, because two long jobs of other people keep the owner's own waiting, as a host runs two at a time
 
 ### Confirmation
 
-A spike on the Kubernetes 1.36 API server with this configuration accepted the owner's job and refused eleven others, among them another account, another event, another workflow or ref, another host's audience and a forged signature; the accepted job could not read Secrets. Its tokens were signed by a stand-in for GitHub. k3s then judged GitHub's own tokens the same way in GitHub's CI, where a pod kept running through the restart. A job on a real runner is still to be confirmed on a real host.
+A spike on the Kubernetes 1.36 API server with this configuration accepted the owner's job and refused eleven others, among them another account, another event, another workflow or ref, another host's audience and a forged signature; the accepted job could not read Secrets. Its tokens were signed by a stand-in for GitHub. k3s then judged GitHub's own tokens the same way in GitHub's CI, where a pod kept running through the restart. On the 1.36 API server the policy accepted the workflow's own session and refused sixteen altered ones, such as one with the host's disk or the app's key in it. A job on a real runner is still to be confirmed on a real host.
 
 ## Pros and Cons of the Options
 

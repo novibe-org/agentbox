@@ -51,7 +51,7 @@ views {
     agentbox.issueRunner -> agentbox.issueWorkflow 'runs it in a new pod'
     agentbox.issueWorkflow -> github 'gets a token signed for this job: the workflow, the event and who caused it'
     agentbox.issueWorkflow -> agentbox.session 'starts app-12, once the host\'s Kubernetes API has checked the token'
-    agentbox.session -> github 'comments on issue 12, and later opens the draft pull request'
+    agentbox.session -> github 'comments on issue 12'
   }
 
   deployment view deployment {
