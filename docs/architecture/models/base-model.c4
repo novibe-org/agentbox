@@ -74,6 +74,10 @@ model {
       description 'The reusable workflow that a labelled issue starts, called from each repo by a short workflow of its own.'
       technology 'GitHub Actions, reusable workflow, pinned by release'
     }
+    sessionTemplate = store 'Session template' {
+      description 'A session of the host as the session chart renders it, without the issue it is for.'
+      technology 'Kubernetes ConfigMap issue-session'
+    }
     issueRunner = application 'Issue runner' {
       description 'The host\'s self-hosted GitHub Actions runner for the organization, a pod per job, holding neither the Claude token nor any right on the host.'
       technology 'Actions Runner Controller, runner scale set, a NetworkPolicy that leaves it only the internet and the Kubernetes API'
@@ -129,9 +133,10 @@ model {
     }
     issueRunner -> githubAppKey 'has its controller, not its job pods, register it with GitHub with'
     issueRunner -> issueWorkflow 'runs'
-    issueWorkflow -> sessionChart 'installs, with the issue to work on'
+    cli -> sessionTemplate 'renders the session chart into, with the developer\'s public key and co-author'
+    issueWorkflow -> sessionTemplate 'reads, and puts the issue in'
     issueWorkflow -> session 'starts' {
-      technology 'Helm to the host\'s Kubernetes API, with the job\'s OpenID Connect token from GitHub'
+      technology 'The host\'s Kubernetes API, with the job\'s OpenID Connect token from GitHub'
     }
     session -> feature 'is built with, and gives the co-author that its git commit adds to'
     feature -> githubToken 'has git and the GitHub CLI read at each use'
