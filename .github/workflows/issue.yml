@@ -28,8 +28,8 @@ jobs:
             ("\($repository.name[:50])-\($issue.number)" | ascii_downcase | gsub("[^a-z0-9-]"; "-") | sub("^-+"; "")) as $id |
             .data["session.json"] | fromjson | map(
               walk(if type == "string" then
-                gsub("agentbox-issue-session"; $id) | gsub("agentbox-issue-repository"; $repository.clone_url) |
-                gsub("agentbox-issue-path"; "\($repository.full_name)/issues/\($issue.number)")
+                gsub("agentbox-issue-session"; $id) | gsub("agentbox-issue-repository"; $repository.full_name) |
+                gsub("agentbox-issue-number"; "\($issue.number)")
               else . end) |
               if .kind == "ConfigMap" then .data["issue.md"] = "# \($issue.title)\n\n\($issue.body // "")\n" else . end)' > session.json
           jq 'map(select(.kind == "ConfigMap"))[0]' session.json | kubernetes /api/v1/namespaces/default/configmaps -o /dev/null --data-binary @-

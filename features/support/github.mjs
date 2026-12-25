@@ -16,6 +16,7 @@ export const app = { id: '4242', slug: 'acme-agent', installation: 77, bot: 9001
 export const developer = { login: 'dev-42', id: 42, token: 'gho_agentboxTestDeveloper' }
 const repos = ['acme/app', 'acme/billing', 'acme/workspace']
 const installedOn = ['acme/app', 'acme/workspace']
+export const repositoryId = (repo) => 501 + repos.indexOf(repo)
 const apiPort = 8480
 const issuer = 'token.actions.githubusercontent.com'
 
@@ -155,7 +156,6 @@ function serve(dir, address) {
       if (!isApp(credential)) return answer(401, { message: 'A JSON web token could not be decoded' })
       if (route === 'GET /app') return answer(200, { slug: app.slug })
       if (route === 'GET /app/installations') return answer(200, [{ id: app.installation, account: { login: 'acme' } }])
-      if (route === `GET /app/installations/${app.installation}`) return answer(200, { id: app.installation, account: { login: 'acme' } })
       if (route === `POST /app/installations/${app.installation}/access_tokens`) {
         const token = `ghs_${randomBytes(18).toString('hex')}`
         tokens.set(token, { login: `${app.slug}[bot]`, repos: installedOn })
@@ -174,7 +174,7 @@ function serve(dir, address) {
     }
     if (route === 'GET /installation/repositories') {
       const page = searchParams.get('page') === '1' ? user.repos : []
-      return answer(200, { total_count: user.repos.length, repositories: page.map((full_name) => ({ full_name, owner: { login: 'acme' } })) })
+      return answer(200, { total_count: user.repos.length, repositories: page.map((full_name) => ({ id: repositoryId(full_name), full_name, owner: { login: 'acme' } })) })
     }
     const [, commented, issue] = route.match(/^POST \/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/) ?? []
     if (commented && user.repos.includes(commented)) {
@@ -198,7 +198,9 @@ function serve(dir, address) {
     const url = new URL(request.url, 'https://github.com')
     const repo = url.pathname.match(/^\/([^/]+\/[^/]+?)(\.git)?\//)?.[1]
     const [, password] = Buffer.from(request.headers.authorization?.replace(/^basic /i, '') ?? '', 'base64').toString().split(':')
-    const user = tokens.get(password)
+    // As a GitHub Enterprise Server, it lets anyone read acme/app.
+    const reads = request.headers.host !== 'github.com' && repo === 'acme/app' && (url.pathname.endsWith('/git-upload-pack') || url.search === '?service=git-upload-pack')
+    const user = tokens.get(password) ?? (reads ? { login: '', repos: ['acme/app'] } : undefined)
     if (!user) return response.writeHead(401, { 'www-authenticate': 'Basic realm="GitHub"' }).end()
     if (!user.repos.includes(repo)) return response.writeHead(404).end('Repository not found.')
     const backend = spawn('git', ['http-backend'], {
@@ -233,7 +235,7 @@ function serve(dir, address) {
     request.on('data', (chunk) => chunks.push(chunk))
     request.on('end', () => {
       const body = Buffer.concat(chunks)
-      if (request.headers.host === 'github.com') return git(request, body, response)
+      if (request.headers.host === 'github.com' || /^\/acme\/[^/]+\.git\//.test(request.url)) return git(request, body, response)
       const answer = (status, value) =>
         response.writeHead(status, { 'content-type': 'application/json', 'x-oauth-scopes': 'repo, read:org' }).end(JSON.stringify(value))
       if (request.headers.host === issuer) return openIdConnect(request, answer)

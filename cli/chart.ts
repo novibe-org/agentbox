@@ -18,19 +18,22 @@ const imagePullMs = 2 * 60 * 1000
 
 export type SessionValues = { repository: string; branch: string; authorizedKey: string; githubApp: boolean; coAuthor: string }
 // What the issue workflow puts an issue's own values in place of.
-const issuePlaceholders = { id: 'agentbox-issue-session', repository: 'agentbox-issue-repository', issue: 'agentbox-issue-path' }
+export const issuePlaceholders = { id: 'agentbox-issue-session', repository: 'agentbox-issue-repository', number: 'agentbox-issue-number' }
+
+export type KubernetesObject = { kind: string; metadata: { name: string }; data?: Record<string, string>; spec?: Record<string, unknown> }
 
 // A session as Kubernetes objects, for the issue workflow to create: it has no Helm, which would need to
 // read every Secret beside the sessions.
-export function sessionTemplate(cluster: Cluster, values: Omit<SessionValues, 'repository' | 'branch'>, githubApi: string): string {
-  const { id, repository, issue } = issuePlaceholders
+export function sessionTemplate(cluster: Cluster, values: Omit<SessionValues, 'repository' | 'branch'>, server: string, githubApi: string): KubernetesObject[] {
+  const { id, repository, number } = issuePlaceholders
+  const own = { repository: `${server}/${repository}.git`, issue: `${repository}/issues/${number}` }
   const manifest = withChart((dir) => {
     const valuesFile = join(dir, 'values.json')
-    writeFileSync(valuesFile, JSON.stringify({ ...values, repository, issue, githubApi, readyMarker, notClonedMarker, failedMarker }))
+    writeFileSync(valuesFile, JSON.stringify({ ...values, ...own, githubApi, readyMarker, notClonedMarker, failedMarker }))
     return cluster.run('helm', ['template', id, dir, '-f', valuesFile])
   })
   const objects = cluster.run('kubectl', ['create', '--dry-run=client', '-o', 'json', '-f', '-'], manifest)
-  return JSON.stringify(JSON.parse(`[${objects.replace(/^\}\s*^\{/gm, '},{')}]`))
+  return JSON.parse(`[${objects.replace(/^\}\s*^\{/gm, '},{')}]`) as KubernetesObject[]
 }
 
 export type Installed = { outcome: 'installed' } | { outcome: 'taken' } | { outcome: 'refused'; reason: string }

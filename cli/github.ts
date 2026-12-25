@@ -15,7 +15,7 @@ export type GitHubApp = { id: string; key: string; slug: string; installation: n
 
 const base64url = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
 
-export function appToken(id: string, key: string): string {
+function appToken(id: string, key: string): string {
   const now = Math.floor(Date.now() / 1000)
   const unsigned = `${base64url({ alg: 'RS256', typ: 'JWT' })}.${base64url({ iat: now - 60, exp: now + 540, iss: id })}`
   try {

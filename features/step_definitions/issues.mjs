@@ -5,7 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { app, developer } from '../support/github.mjs'
+import { app, developer, repositoryId } from '../support/github.mjs'
 
 const agentbox = resolve(import.meta.dirname, '../..')
 const { version } = JSON.parse(readFileSync(join(agentbox, 'package.json'), 'utf8'))
@@ -36,6 +36,25 @@ grep -q ${world.github.issuer} /etc/hosts || echo "${world.github.address} ${wor
   succeeded(spawnSync('sudo', ['sh', '-c', trust], { input: world.github.certificate, encoding: 'utf8' }))
 }
 
+// What GitHub signs a job of the issue workflow in acme/app to be.
+const claims = (login) => ({
+  actor: login,
+  actor_id: String(accounts[login]),
+  event_name: 'issues',
+  repository: 'acme/app',
+  repository_id: String(repositoryId('acme/app')),
+  run_attempt: '1',
+  job_workflow_ref: `novibe-org/agentbox/.github/workflows/issue.yml@refs/tags/v${version}`,
+})
+
+// Asks the host's Kubernetes API to create an object, as someone would who got hold of a job's identity.
+function create(world, identity, path, object) {
+  const signed = spawnSync('curl', ['-fsS', `${world.github.identityUrl(identity)}&audience=agentbox:devbox`], { encoding: 'utf8' })
+  const { value } = JSON.parse(succeeded(signed).stdout)
+  const request = ['-sk', '-H', `Authorization: Bearer ${value}`, '-H', 'Content-Type: application/json', '-d', JSON.stringify(object), `https://127.0.0.1:6443${path}`]
+  return JSON.parse(succeeded(spawnSync('curl', request, { encoding: 'utf8' })).stdout)
+}
+
 // Does what GitHub and its runner do with a labelled issue: the workflow the README gives a repo runs in
 // a pod of the host's runner scale set, if the job asks for one, with act in place of the runner.
 function label(world, login, name, issue, { runsOn, probe = 'true' } = {}) {
@@ -62,20 +81,13 @@ function label(world, login, name, issue, { runsOn, probe = 'true' } = {}) {
   writeFileSync(join(job, 'app/.github/workflows/novibe.yml'), caller)
   cpSync(join(agentbox, '.github'), join(job, 'agentbox/.github'), { recursive: true })
   cpSync(execFileSync('which', ['act'], { encoding: 'utf8' }).trim(), join(job, 'act'))
-  const repository = { name: 'app', full_name: 'acme/app', clone_url: world.app, default_branch: 'main' }
+  const repository = { name: 'app', full_name: 'acme/app', default_branch: 'main' }
   writeFileSync(join(job, 'event.json'), JSON.stringify({ action: 'labeled', label: { name }, issue, repository, sender: { login } }))
-  const claims = {
-    actor: login,
-    actor_id: String(accounts[login]),
-    event_name: 'issues',
-    repository: 'acme/app',
-    job_workflow_ref: `novibe-org/agentbox/.github/workflows/issue.yml@refs/tags/v${version}`,
-  }
   const act = [
     './act', 'issues', '--eventpath', '/tmp/job/event.json', '--directory', 'app', '--actor', login,
     ...(runsOn ? [runsOn] : (runner.labels ?? []).map((one) => one.name)).flatMap((wanted) => ['--platform', `${wanted}=-self-hosted`]),
     '--local-repository', 'novibe-org/agentbox@vX.Y.Z=/tmp/job/agentbox',
-    '--env', `ACTIONS_ID_TOKEN_REQUEST_URL=${world.github.identityUrl(claims)}`, '--env', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN=test',
+    '--env', `ACTIONS_ID_TOKEN_REQUEST_URL=${world.github.identityUrl(claims(login))}`, '--env', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN=test',
     '--env', 'GITHUB_REPOSITORY=acme/app',
   ]
   const files = spawnSync('tar', ['-C', job, '-c', '.'], { maxBuffer: 256 * 1024 * 1024 })
@@ -157,6 +169,19 @@ When('{string} files issue {int} {string} on "acme\\/app" with the label {string
   assert.notEqual(this.run.status, 0)
   const refusals = spawnSync('sudo', ['journalctl', '-u', 'k3s', '--since', since, '--no-pager'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }).stdout
   assert.match(refusals, /the job was not started by the owner of the host/)
+
+  // Nor with the owner's own job: run again, from another repo, or for a pod that is no session.
+  const sandboxes = '/apis/agents.x-k8s.io/v1beta1/namespaces/default/sandboxes'
+  const root = {
+    apiVersion: 'agents.x-k8s.io/v1beta1',
+    kind: 'Sandbox',
+    metadata: { name: 'app-13' },
+    spec: { podTemplate: { spec: { containers: [{ name: 'session', image: 'busybox', volumeMounts: [{ name: 'host', mountPath: '/host' }] }], volumes: [{ name: 'host', hostPath: { path: '/' } }] } } },
+  }
+  const owner = claims(developer.login)
+  assert.equal(create(this, { ...owner, run_attempt: '2' }, sandboxes, root).code, 401)
+  assert.equal(create(this, { ...owner, repository: 'acme/billing', repository_id: String(repositoryId('acme/billing')) }, sandboxes, root).code, 401)
+  assert.match(create(this, owner, sandboxes, root).message, /the pod is not the host's session template/)
 })
 
 Then('issue {int} has no comment by "acme-agent"', function (number) {
