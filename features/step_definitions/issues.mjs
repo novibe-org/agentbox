@@ -1,20 +1,135 @@
-import { Then, When } from '@cucumber/cucumber'
+import { Given, Then, When } from '@cucumber/cucumber'
 import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { app, developer } from '../support/github.mjs'
+
+const agentbox = resolve(import.meta.dirname, '../..')
+const { version } = JSON.parse(readFileSync(join(agentbox, 'package.json'), 'utf8'))
+const accounts = { [developer.login]: developer.id, 'dev-24': 24, 'bug-scanner': 25 }
+
+function succeeded(result) {
+  assert.equal(result.status, 0, `failed:\n${result.stdout}\n${result.stderr}`)
+  return result
+}
+
+const kubectl = (args, input) => spawnSync('sudo', ['k3s', 'kubectl', ...args], { input, encoding: 'utf8' })
 
 // The host has the GitHub App already, so its key is not asked for again.
+function takeIssues(world, login, host) {
+  world.env.AGENTBOX_CO_AUTHOR = login
+  delete world.env.GITHUB_APP_ID
+  delete world.env.GITHUB_APP_PRIVATE_KEY
+  world.env.GITHUB_SERVER_URL = world.github.api
+  return world.agentbox('host', 'update', host, '--runner')
+}
+
+// The host finds the stand-in where GitHub publishes the keys it signs identities with.
+function trustGitHub(world) {
+  const trust = `cat > /usr/local/share/ca-certificates/agentbox-github.crt && update-ca-certificates >/dev/null 2>&1
+grep -q ${world.github.issuer} /etc/hosts || echo "${world.github.address} ${world.github.issuer}" >> /etc/hosts`
+  succeeded(spawnSync('sudo', ['sh', '-c', trust], { input: world.github.certificate, encoding: 'utf8' }))
+  world.unblock.push(() => spawnSync('sudo', ['sed', '-i', `/${world.github.issuer}/d`, '/etc/hosts']))
+}
+
+// Does what GitHub and its runner do with a labelled issue: the workflow the README gives a repo runs in
+// a pod of the host's runner scale set, if the job asks for one, with act in place of the runner.
+async function label(world, login, name, issue) {
+  world.labelled = Date.now()
+  const [runner] = world.github.runners()
+  const spec = JSON.parse(succeeded(kubectl(['-n', 'arc-runners', 'get', 'autoscalingrunnerset', runner.name, '-o', 'json'])).stdout).spec.template.spec
+  const [container] = spec.containers
+  const pod = { apiVersion: 'v1', kind: 'Pod', metadata: { name: 'job', namespace: 'arc-runners' }, spec: { ...spec, containers: [{ ...container, command: ['sleep', '600'] }] } }
+  succeeded(kubectl(['create', '-f', '-'], JSON.stringify(pod)))
+  succeeded(kubectl(['-n', 'arc-runners', 'wait', 'pod/job', '--for=condition=Ready', '--timeout=5m']))
+  // The runner's image is on a host that has run a job before.
+  world.labelled = Date.now()
+
+  const job = mkdtempSync(join(tmpdir(), 'agentbox-job-'))
+  const caller = readFileSync(join(agentbox, 'README.md'), 'utf8').match(/```yaml\n(name: novibe\n[^`]+)```/)[1]
+  mkdirSync(join(job, 'app/.github/workflows'), { recursive: true })
+  writeFileSync(join(job, 'app/.github/workflows/novibe.yml'), caller)
+  cpSync(join(agentbox, '.github'), join(job, 'agentbox/.github'), { recursive: true })
+  cpSync(execFileSync('which', ['act'], { encoding: 'utf8' }).trim(), join(job, 'act'))
+  const repository = { name: 'app', full_name: 'acme/app', clone_url: world.app, default_branch: 'main' }
+  writeFileSync(join(job, 'event.json'), JSON.stringify({ action: 'labeled', label: { name }, issue, repository, sender: { login } }))
+  const claims = {
+    actor: login,
+    actor_id: String(accounts[login]),
+    event_name: 'issues',
+    repository: 'acme/app',
+    job_workflow_ref: `novibe-org/agentbox/.github/workflows/issue.yml@refs/tags/v${version}`,
+  }
+  const act = [
+    './act', 'issues', '--eventpath', 'event.json', '--directory', 'app', '--actor', login,
+    ...(runner.labels ?? []).flatMap(({ name: wanted }) => ['--platform', `${wanted}=-self-hosted`]),
+    '--local-repository', 'novibe-org/agentbox@vX.Y.Z=/tmp/job/agentbox',
+    '--env', `ACTIONS_ID_TOKEN_REQUEST_URL=${world.github.identityUrl(claims)}`, '--env', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN=test',
+    '--env', 'GITHUB_REPOSITORY=acme/app',
+  ]
+  const files = spawnSync('tar', ['-C', job, '-c', '.'])
+  const inPod = `mkdir -p /tmp/job && cd /tmp/job && tar -x && git init -q app && git -C app -c user.name=acme -c user.email=dev@acme.test commit -q --allow-empty -m app && ${act.map((word) => `'${word}'`).join(' ')}`
+  world.run = kubectl(['-n', 'arc-runners', 'exec', '-i', 'job', '--', 'bash', '-c', inPod], files.stdout)
+  kubectl(['-n', 'arc-runners', 'delete', 'pod', 'job', '--wait=false', '--grace-period=0'])
+  rmSync(job, { recursive: true, force: true })
+}
+
+const log = (world) => `${world.run.stdout}\n${world.run.stderr}`
+
 When('{string} updates {string} to take issues', function (login, host) {
-  assert.equal(this.env.AGENTBOX_CO_AUTHOR, login)
-  delete this.env.GITHUB_APP_ID
-  delete this.env.GITHUB_APP_PRIVATE_KEY
-  this.env.GITHUB_SERVER_URL = this.github.api
-  this.agentbox('host', 'update', host, '--runner')
+  takeIssues(this, login, host)
 })
 
 Then('{string} is told {string} now takes issues from {string}', function (_login, host, organization) {
-  assert.equal(this.result.status, 0, `failed:\n${this.result.stdout}\n${this.result.stderr}`)
+  succeeded(this.result)
   assert.match(this.result.stdout, new RegExp(`^${host} now takes issues from ${organization}$`, 'm'))
 })
 
 Then('GitHub lists {string} as a runner of {string}', function (host, organization) {
   assert.deepEqual(this.github.runners().map((runner) => [runner.organization, runner.name]), [[organization, host]])
+})
+
+Given('developer {string} has host {string}, which takes issues from "acme"', function (login, host) {
+  Object.assign(this.env, { GITHUB_API_URL: this.github.api, GITHUB_APP_ID: app.id, GITHUB_APP_PRIVATE_KEY: this.github.privateKey })
+  succeeded(this.agentbox('host', 'create', host, '--provider', 'hetzner'))
+  trustGitHub(this)
+  succeeded(takeIssues(this, login, host))
+})
+
+Given('"acme\\/app" has issue {int} {string}', function (number, title) {
+  this.issue = { number, title, body: 'Our accountant\'s "orders" as a file.\n$(touch /tmp/ran) `id` agentbox-issue-session' }
+})
+
+When('{string} puts the label {string} on issue {int}', async function (login, name, number) {
+  assert.equal(this.issue.number, number)
+  await label(this, login, name, this.issue)
+})
+
+Then('within a minute "acme-agent" comments on issue {int} that NoVibe has started in session {string}', async function (number, session) {
+  assert.equal(this.run.status, 0, `the job failed:\n${log(this)}`)
+  for (let i = 0; i < 90 && !this.github.comments().length; i++) await sleep(1000)
+  const [comment, ...more] = this.github.comments()
+  assert.ok(comment, `no comment:\n${log(this)}`)
+  assert.deepEqual(more, [])
+  assert.deepEqual([comment.repo, comment.issue, comment.login], ['acme/app', number, `${app.slug}[bot]`])
+  assert.match(comment.body, new RegExp(`NoVibe has started .*\`${session}\``))
+  assert.ok(comment.at - this.labelled < 60_000, `took ${comment.at - this.labelled} ms`)
+})
+
+// A stand-in for Claude Code in the session shows what the developer finds when they open it.
+Then('session {string} opens on {string} with issue {int} given to NoVibe', function (session, host, number) {
+  succeeded(kubectl(['wait', `pod/${session}`, '--for=condition=Ready', '--timeout=5m']))
+  const claude = '#!/bin/sh\necho "claude in $PWD: $*"\ncat /usr/local/share/agentbox/issue.md\n'
+  const replace = `docker exec -i -u root $(docker ps -q --filter label=devcontainer.local_folder=/workspaces/${session}) sh -c 'cat > /usr/local/share/agentbox/bin/claude'`
+  succeeded(kubectl(['exec', '-i', session, '--', 'sh', '-c', replace], claude))
+  const open = () => spawnSync('script', ['-qec', `agentbox open ${session}`, '/dev/null'], { env: this.env, encoding: 'utf8', input: 'exit\n', timeout: 60_000 }).stdout
+  const opened = open()
+  assert.match(opened, new RegExp(`claude in /workspaces/${session}: /novibe:novibe `), opened)
+  assert.ok(opened.replaceAll('\r', '').includes(`# ${this.issue.title}\n\n${this.issue.body}`), opened)
+  assert.equal(this.issue.number, number)
+  assert.equal(this.sessionHost(session), host)
+  assert.doesNotMatch(open(), /claude in/, 'a second terminal starts on the issue again')
 })

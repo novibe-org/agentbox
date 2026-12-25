@@ -4,7 +4,7 @@
 // /api/v3, and registers the self-hosted runners of "acme" as GitHub's runner controller asks it to. The scenarios block on their commands, so it runs
 // in a process of its own.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { createVerify, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
+import { createPublicKey, createSign, createVerify, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
@@ -17,6 +17,7 @@ export const developer = { login: 'dev-42', id: 42, token: 'gho_agentboxTestDeve
 const repos = ['acme/app', 'acme/billing', 'acme/workspace']
 const installedOn = ['acme/app', 'acme/workspace']
 const apiPort = 8480
+const issuer = 'token.actions.githubusercontent.com'
 
 export function startGitHub(address, trees) {
   const dir = mkdtempSync(join(tmpdir(), 'agentbox-github-'))
@@ -31,7 +32,10 @@ export function startGitHub(address, trees) {
     privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
   })
   writeFileSync(join(dir, 'app.pub'), publicKey)
-  const names = 'subjectAltName=DNS:github.com,DNS:api.github.com'
+  // GitHub signs each job's identity with a key of its own.
+  const signing = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' })
+  writeFileSync(join(dir, 'signing.key'), signing, { mode: 0o600 })
+  const names = `subjectAltName=DNS:github.com,DNS:api.github.com,DNS:${issuer}`
   const files = ['-keyout', join(dir, 'tls.key'), '-out', join(dir, 'tls.crt')]
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=github.com', '-addext', names, ...files], { stdio: 'ignore' })
   if (process.getuid() !== 0 && Number(readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8')) > 443) {
@@ -46,12 +50,17 @@ export function startGitHub(address, trees) {
   const git = (repo, ...args) => execFileSync('git', ['-C', join(dir, `${repo}.git`), ...args], { encoding: 'utf8' }).trim()
   const pulls = join(dir, 'pulls.json')
   const runners = join(dir, 'runners.json')
+  const comments = join(dir, 'comments.json')
   return {
     address,
     api: `http://${address}:${apiPort}`,
     certificate: readFileSync(join(dir, 'tls.crt'), 'utf8'),
     privateKey,
     pulls: () => (existsSync(pulls) ? JSON.parse(readFileSync(pulls, 'utf8')) : []),
+    issuer,
+    // Where a job gets its signed identity, with the claims GitHub would give it.
+    identityUrl: (claims) => `http://${address}:${apiPort}/identity?claims=${encodeURIComponent(JSON.stringify(claims))}`,
+    comments: () => (existsSync(comments) ? JSON.parse(readFileSync(comments, 'utf8')) : []),
     runners: () => (existsSync(runners) ? JSON.parse(readFileSync(runners, 'utf8')) : []),
     branches: (repo) => git(repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n'),
     author: (repo, branch) => git(repo, 'log', '-1', '--format=%an <%ae>', branch),
@@ -60,6 +69,7 @@ export function startGitHub(address, trees) {
     reset() {
       rmSync(pulls, { force: true })
       rmSync(runners, { force: true })
+      rmSync(comments, { force: true })
       for (const repo of repos) for (const branch of this.branches(repo)) if (branch !== 'main') git(repo, 'branch', '-q', '-D', branch)
     },
     stop() {
@@ -116,6 +126,19 @@ function serve(dir, address) {
     answer(404, { message: 'Not Found' })
   }
 
+  const signingKey = readFileSync(join(dir, 'signing.key'), 'utf8')
+  function identity(claims, audience) {
+    const now = Math.floor(Date.now() / 1000)
+    const parts = [{ alg: 'RS256', typ: 'JWT', kid: 'actions' }, { iss: `https://${issuer}`, aud: audience, iat: now, nbf: now - 5, exp: now + 300, ...claims }]
+    const unsignedIdentity = parts.map((part) => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.')
+    return `${unsignedIdentity}.${createSign('RSA-SHA256').update(unsignedIdentity).sign(signingKey, 'base64url')}`
+  }
+
+  function openIdConnect({ url }, answer) {
+    if (url === '/.well-known/openid-configuration') return answer(200, { issuer: `https://${issuer}`, jwks_uri: `https://${issuer}/.well-known/jwks`, response_types_supported: ['id_token'], subject_types_supported: ['public'], id_token_signing_alg_values_supported: ['RS256'] })
+    answer(200, { keys: [{ ...createPublicKey(signingKey).export({ format: 'jwk' }), kid: 'actions', use: 'sig', alg: 'RS256' }] })
+  }
+
   function api(request, body, answer) {
     const { pathname: path, searchParams } = new URL(request.url, 'https://api.github.com')
     const pathname = path.replace(/^\/api\/v3/, '')
@@ -124,6 +147,7 @@ function serve(dir, address) {
     const route = `${request.method} ${decodeURIComponent(pathname)}`
     if (route === `GET /users/${app.slug}[bot]`) return answer(200, { login: `${app.slug}[bot]`, id: app.bot })
     if (route === `GET /users/${developer.login}`) return answer(200, { login: developer.login, id: developer.id })
+    if (route === 'GET /identity') return answer(200, { value: identity(JSON.parse(searchParams.get('claims')), searchParams.get('audience')) })
     if (pathname.startsWith('/_apis/')) return actions(route.replace(/\/$/, ''), searchParams, body, credential, answer)
     if (route === 'POST /actions/runner-registration' && credential === registration) return answer(200, { url: `http://${address}:${apiPort}/`, token: runnerAdmin })
     if (pathname.startsWith('/users/')) return answer(404, { message: 'Not Found' })
@@ -151,6 +175,13 @@ function serve(dir, address) {
     if (route === 'GET /installation/repositories') {
       const page = searchParams.get('page') === '1' ? user.repos : []
       return answer(200, { total_count: user.repos.length, repositories: page.map((full_name) => ({ full_name, owner: { login: 'acme' } })) })
+    }
+    const [, commented, issue] = route.match(/^POST \/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/) ?? []
+    if (commented && user.repos.includes(commented)) {
+      const file = join(dir, 'comments.json')
+      const comments = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
+      writeFileSync(file, JSON.stringify([...comments, { repo: commented, issue: Number(issue), body: JSON.parse(body).body, login: user.login, at: Date.now() }]))
+      return answer(201, {})
     }
     const repo = route.match(/^POST \/repos\/([^/]+\/[^/]+)\/pulls$/)?.[1]
     if (repo && user.repos.includes(repo)) {
@@ -203,9 +234,10 @@ function serve(dir, address) {
     request.on('end', () => {
       const body = Buffer.concat(chunks)
       if (request.headers.host === 'github.com') return git(request, body, response)
-      api(request, body, (status, value) =>
-        response.writeHead(status, { 'content-type': 'application/json', 'x-oauth-scopes': 'repo, read:org' }).end(JSON.stringify(value)),
-      )
+      const answer = (status, value) =>
+        response.writeHead(status, { 'content-type': 'application/json', 'x-oauth-scopes': 'repo, read:org' }).end(JSON.stringify(value))
+      if (request.headers.host === issuer) return openIdConnect(request, answer)
+      api(request, body, answer)
     })
   }
   createHttpServer(handle).listen(apiPort)

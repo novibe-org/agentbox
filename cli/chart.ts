@@ -17,6 +17,22 @@ const setupCheckMs = 3000
 const imagePullMs = 2 * 60 * 1000
 
 export type SessionValues = { repository: string; branch: string; authorizedKey: string; githubApp: boolean; coAuthor: string }
+// What the issue workflow puts an issue's own values in place of.
+const issuePlaceholders = { id: 'agentbox-issue-session', repository: 'agentbox-issue-repository', issue: 'agentbox-issue-path' }
+
+// A session as Kubernetes objects, for the issue workflow to create: it has no Helm, which would need to
+// read every Secret beside the sessions.
+export function sessionTemplate(cluster: Cluster, values: Omit<SessionValues, 'repository' | 'branch'>, githubApi: string): string {
+  const { id, repository, issue } = issuePlaceholders
+  const manifest = withChart((dir) => {
+    const valuesFile = join(dir, 'values.json')
+    writeFileSync(valuesFile, JSON.stringify({ ...values, repository, issue, githubApi, readyMarker, notClonedMarker, failedMarker }))
+    return cluster.run('helm', ['template', id, dir, '-f', valuesFile])
+  })
+  const objects = cluster.run('kubectl', ['create', '--dry-run=client', '-o', 'json', '-f', '-'], manifest)
+  return JSON.stringify(JSON.parse(`[${objects.replace(/^\}\s*^\{/gm, '},{')}]`))
+}
+
 export type Installed = { outcome: 'installed' } | { outcome: 'taken' } | { outcome: 'refused'; reason: string }
 
 // The chart is part of the binary, so a session always matches the CLI that created it.
@@ -104,12 +120,15 @@ done'`
 export type Removed = { outcome: 'removed' } | { outcome: 'missing' } | { outcome: 'lost' } | { outcome: 'unpushed'; repos: string[] }
 
 export function removeSessionFrom(cluster: Cluster, id: string): Removed {
-  if (cluster.attempt('helm', ['status', id]).status !== 0) return { outcome: 'missing' }
+  const release = cluster.attempt('helm', ['status', id]).status === 0
+  if (!release && !listSessionsOn(cluster).some((session) => session.id === id)) return { outcome: 'missing' }
   const checked = cluster.attempt('kubectl', ['exec', id, '--', 'sh', '-c', unpushedWork(id)])
   if (checked.status === 3) return { outcome: 'lost' }
   if (checked.status !== 0) fail(`Cannot check the work in ${id}: ${checked.stderr.trim()}`)
   const repos = checked.stdout.split('\n').filter(Boolean)
   if (repos.length) return { outcome: 'unpushed', repos }
-  cluster.run('helm', ['uninstall', id, '--wait'])
+  // A session started for an issue is no Helm release.
+  if (release) cluster.run('helm', ['uninstall', id, '--wait'])
+  else cluster.run('kubectl', ['delete', `sandbox/${id}`, `configmap/${id}-setup`, '--ignore-not-found', '--cascade=foreground'])
   return { outcome: 'removed' }
 }
