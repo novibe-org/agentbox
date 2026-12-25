@@ -37,12 +37,19 @@ grep -q ${world.github.issuer} /etc/hosts || echo "${world.github.address} ${wor
 
 // Does what GitHub and its runner do with a labelled issue: the workflow the README gives a repo runs in
 // a pod of the host's runner scale set, if the job asks for one, with act in place of the runner.
-async function label(world, login, name, issue) {
-  world.labelled = Date.now()
+function label(world, login, name, issue, { runsOn, probe = 'true' } = {}) {
   const [runner] = world.github.runners()
   const spec = JSON.parse(succeeded(kubectl(['-n', 'arc-runners', 'get', 'autoscalingrunnerset', runner.name, '-o', 'json'])).stdout).spec.template.spec
   const [container] = spec.containers
   const pod = { apiVersion: 'v1', kind: 'Pod', metadata: { name: 'job', namespace: 'arc-runners' }, spec: { ...spec, containers: [{ ...container, command: ['sleep', '600'] }] } }
+  // On a real host GitHub is on the internet; here the stand-in is on the host, which jobs cannot reach.
+  const gitHub = {
+    apiVersion: 'networking.k8s.io/v1',
+    kind: 'NetworkPolicy',
+    metadata: { name: 'github-stand-in', namespace: 'arc-runners' },
+    spec: { podSelector: {}, policyTypes: ['Egress'], egress: [{ to: [{ ipBlock: { cidr: `${world.github.address}/32` } }], ports: [{ port: Number(new URL(world.github.api).port) }] }] },
+  }
+  succeeded(kubectl(['apply', '-f', '-'], JSON.stringify(gitHub)))
   succeeded(kubectl(['create', '-f', '-'], JSON.stringify(pod)))
   succeeded(kubectl(['-n', 'arc-runners', 'wait', 'pod/job', '--for=condition=Ready', '--timeout=5m']))
   // The runner's image is on a host that has run a job before.
@@ -65,15 +72,15 @@ async function label(world, login, name, issue) {
   }
   const act = [
     './act', 'issues', '--eventpath', 'event.json', '--directory', 'app', '--actor', login,
-    ...(runner.labels ?? []).flatMap(({ name: wanted }) => ['--platform', `${wanted}=-self-hosted`]),
+    ...(runsOn ? [runsOn] : (runner.labels ?? []).map((one) => one.name)).flatMap((wanted) => ['--platform', `${wanted}=-self-hosted`]),
     '--local-repository', 'novibe-org/agentbox@vX.Y.Z=/tmp/job/agentbox',
     '--env', `ACTIONS_ID_TOKEN_REQUEST_URL=${world.github.identityUrl(claims)}`, '--env', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN=test',
     '--env', 'GITHUB_REPOSITORY=acme/app',
   ]
-  const files = spawnSync('tar', ['-C', job, '-c', '.'])
-  const inPod = `mkdir -p /tmp/job && cd /tmp/job && tar -x && git init -q app && git -C app -c user.name=acme -c user.email=dev@acme.test commit -q --allow-empty -m app && ${act.map((word) => `'${word}'`).join(' ')}`
+  const files = spawnSync('tar', ['-C', job, '-c', '.'], { maxBuffer: 256 * 1024 * 1024 })
+  const inPod = `mkdir -p /tmp/job && cd /tmp/job && tar -x && git init -q app && git -C app -c user.name=acme -c user.email=dev@acme.test commit -q --allow-empty -m app && ${probe} && ${act.map((word) => `'${word}'`).join(' ')}`
   world.run = kubectl(['-n', 'arc-runners', 'exec', '-i', 'job', '--', 'bash', '-c', inPod], files.stdout)
-  kubectl(['-n', 'arc-runners', 'delete', 'pod', 'job', '--wait=false', '--grace-period=0'])
+  kubectl(['-n', 'arc-runners', 'delete', 'pod', 'job', '--grace-period=1'])
   rmSync(job, { recursive: true, force: true })
 }
 
@@ -103,9 +110,9 @@ Given('"acme\\/app" has issue {int} {string}', function (number, title) {
   this.issue = { number, title, body: 'Our accountant\'s "orders" as a file.\n$(touch /tmp/ran) `id` agentbox-issue-session' }
 })
 
-When('{string} puts the label {string} on issue {int}', async function (login, name, number) {
+When('{string} puts the label {string} on issue {int}', function (login, name, number) {
   assert.equal(this.issue.number, number)
-  await label(this, login, name, this.issue)
+  label(this, login, name, this.issue)
 })
 
 Then('within a minute "acme-agent" comments on issue {int} that NoVibe has started in session {string}', async function (number, session) {
@@ -132,4 +139,23 @@ Then('session {string} opens on {string} with issue {int} given to NoVibe', func
   assert.equal(this.issue.number, number)
   assert.equal(this.sessionHost(session), host)
   assert.doesNotMatch(open(), /claude in/, 'a second terminal starts on the issue again')
+})
+
+// First as GitHub would send it, to the labeller's own runner; then from someone who has it sent to this host.
+When('{string} files issue {int} {string} on "acme\\/app" with the label {string}', function (login, number, title, name) {
+  const issue = { number, title, body: 'Found by a nightly scan.' }
+  label(this, login, name, issue)
+  assert.doesNotMatch(log(this), /Start the session/, 'the job was sent to this host')
+  const { address } = this.github
+  const closed = (port) => `! timeout 3 bash -c '</dev/tcp/${address}/${port}' 2>/dev/null`
+  const probe = `{ ${closed(22)} && ${closed(10250)} && echo 'the host is closed to jobs'; }`
+  label(this, login, name, issue, { runsOn: `agentbox-${login}`, probe })
+  assert.match(log(this), /the host is closed to jobs/)
+  assert.match(log(this), /Start the session/)
+  assert.match(log(this), /returned error: 401/)
+  assert.notEqual(this.run.status, 0)
+})
+
+Then('issue {int} has no comment by "acme-agent"', function (number) {
+  assert.deepEqual(this.github.comments().filter((comment) => comment.issue === number), [])
 })

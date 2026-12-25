@@ -48,6 +48,7 @@ jobs:
         co-author: A co-author GitHub does not know is left out, with a warning
         issues: The developer's host takes issues once they ask for it
         issues: NoVibe starts on an issue the developer labels
+        issues: An issue someone else labels does not start on the developer's host
         start-failure: A session from a repo that does not exist is refused
         start-failure: A session whose image cannot be pulled is given up after 2 minutes
     steps:

@@ -89,6 +89,30 @@ const permissions = [
   },
 ]
 
+// A job can be someone else's, so it reaches the internet and the Kubernetes API, but not the sessions,
+// the host, its cloud provider's metadata or the tailnet.
+function runnerNetwork(cluster: Cluster) {
+  const nodes = JSON.parse(cluster.run('kubectl', ['get', 'nodes', '-o', 'json'])) as { items: { status: { addresses: { type: string; address: string }[] } }[] }
+  const addresses = nodes.items.flatMap(({ status }) => status.addresses).filter(({ type, address }) => type !== 'Hostname' && !address.includes(':'))
+  const hostAddresses = [...new Set(addresses.map(({ address }) => `${address}/32`))]
+  const kubeDns = { namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': 'kube-system' } }, podSelector: { matchLabels: { 'k8s-app': 'kube-dns' } } }
+  const notInternet = ['10.0.0.0/8', '100.64.0.0/10', '169.254.0.0/16', '172.16.0.0/12', '192.168.0.0/16']
+  return {
+    apiVersion: 'networking.k8s.io/v1',
+    kind: 'NetworkPolicy',
+    metadata: { name: 'runners', namespace: runnerNamespace },
+    spec: {
+      podSelector: {},
+      policyTypes: ['Ingress', 'Egress'],
+      egress: [
+        { to: [kubeDns], ports: [{ port: 53, protocol: 'UDP' }, { port: 53, protocol: 'TCP' }] },
+        { to: hostAddresses.map((cidr) => ({ ipBlock: { cidr } })), ports: [{ port: 6443, protocol: 'TCP' }] },
+        { to: [{ ipBlock: { cidr: '0.0.0.0/0', except: [...notInternet, ...hostAddresses] } }] },
+      ],
+    },
+  }
+}
+
 type App = { id: string; key: string; installation: string }
 
 // Its label is the owner's, so an issue goes to the host of whoever labels it.
@@ -96,10 +120,13 @@ const scaleSetValues = (host: string, owner: string, organization: string, { id,
   githubConfigUrl: `${github}/${organization}`,
   githubConfigSecret: { github_app_id: id, github_app_installation_id: installation, github_app_private_key: key },
   runnerScaleSetName: host,
+  maxRunners: 2,
   scaleSetLabels: [`agentbox-${owner}`],
   controllerServiceAccount: { namespace: controllerNamespace, name: controllerAccount },
   template: {
     spec: {
+      runtimeClassName: 'sysbox-runc',
+      hostUsers: false,
       automountServiceAccountToken: false,
       containers: [
         {
@@ -107,6 +134,7 @@ const scaleSetValues = (host: string, owner: string, organization: string, { id,
           image: runnerImage,
           command: ['/home/runner/run.sh'],
           env: [{ name: 'AGENTBOX_HOST', value: host }],
+          resources: { limits: { cpu: '1', memory: '2Gi', 'ephemeral-storage': '5Gi' }, requests: { cpu: '100m', memory: '256Mi' } },
           volumeMounts: [{ name: 'kubernetes-ca', mountPath: '/etc/agentbox', readOnly: true }],
         },
       ],
@@ -140,7 +168,7 @@ export async function giveRunner(host: string): Promise<void> {
       cluster.run('helm', ['upgrade', '--install', release, `${charts}/${chart}`, '--namespace', namespace, '--wait', '--timeout', '5m', '-f', '-'], JSON.stringify(values))
     const template = { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'issue-session' }, data: { 'session.json': sessionTemplate(cluster, sessionValues, api) } }
     const namespaces = [controllerNamespace, runnerNamespace].map((name) => ({ apiVersion: 'v1', kind: 'Namespace', metadata: { name } }))
-    cluster.run('kubectl', ['apply', '--server-side', '--force-conflicts', '--field-manager=agentbox', '-f', '-'], JSON.stringify({ apiVersion: 'v1', kind: 'List', items: [...namespaces, ...permissions, template] }))
+    cluster.run('kubectl', ['apply', '--server-side', '--force-conflicts', '--field-manager=agentbox', '-f', '-'], JSON.stringify({ apiVersion: 'v1', kind: 'List', items: [...namespaces, runnerNetwork(cluster), ...permissions, template] }))
     install('arc', `gha-runner-scale-set-controller@${controllerChart}`, controllerNamespace, controllerValues)
     install(host, `gha-runner-scale-set@${scaleSetChart}`, runnerNamespace, scaleSetValues(host, owner.login, account.login, app))
     const listening = ['wait', `autoscalingrunnerset/${host}`, '--namespace', runnerNamespace, '--for=jsonpath={.status.phase}=Running', '--timeout=3m']
