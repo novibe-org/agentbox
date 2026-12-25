@@ -113,7 +113,9 @@ export function discardSession(cluster: Cluster, id: string): void {
 }
 
 // Lists, inside the dev container, each repo of the workspace with work not yet pushed.
-const unpushedWork = (id: string) => `c=$(docker ps -q --filter label=devcontainer.local_folder=/workspaces/${id})
+// A session whose repo could not be cloned has none.
+const unpushedWork = (id: string) => `[ ! -f ${notClonedMarker} ] || [ -d /workspaces/${id}/.git ] || exit 0
+c=$(docker ps -q --filter label=devcontainer.local_folder=/workspaces/${id})
 [ -n "$c" ] || exit 3
 docker exec -u 1000 -w /workspaces/${id} "$c" sh -c '
 for repo in . $(find projects -mindepth 2 -maxdepth 2 -name .git 2>/dev/null | sed "s|/.git$||"); do

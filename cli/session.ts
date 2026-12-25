@@ -27,7 +27,7 @@ export function repoSource(spec: string): { repository: string; branch?: string 
 }
 
 // A session started for an issue has no record here until the developer first asks for it.
-async function findSession(id: string): Promise<void> {
+async function findSession(id: string): Promise<string | undefined> {
   const record = join(sessions, id)
   if (existsSync(record) || !existsSync(hosts)) return
   for (const host of readdirSync(hosts).filter(hasGitHubApp).sort()) {
@@ -35,12 +35,14 @@ async function findSession(id: string): Promise<void> {
       if (error instanceof Exit) return []
       throw error
     })
-    if (!found.some((session) => session.id === id)) continue
-    mkdirSync(sessions, { recursive: true })
-    writeFileSync(record, `${host}\n`)
-    writeSshConfig()
-    return
+    if (found.some((session) => session.id === id)) return host
   }
+}
+
+function recordSession(id: string, host: string): void {
+  mkdirSync(sessions, { recursive: true })
+  writeFileSync(join(sessions, id), `${host}\n`)
+  writeSshConfig()
 }
 
 // Sessions on a host with a GitHub App get no way to GitHub as the developer, such as their SSH agent.
@@ -126,7 +128,14 @@ export async function newSession(id: string, repo: string | undefined, host: str
 }
 
 export async function openExisting(id: string): Promise<never> {
-  await findSession(sessionId(id))
+  const host = await findSession(sessionId(id))
+  if (host) {
+    // The comment on the issue can be read before the dev container is built.
+    console.log(`Waiting for ${id} on ${host} to be set up`)
+    const setUp = await withCluster(host, (cluster) => awaitSetup(cluster, id))
+    if (setUp.outcome !== 'ready') fail(`Session ${id} was not set up: ${setUp.outcome}\n${setUp.reason}\nRemove it with: agentbox rm ${id}`)
+    recordSession(id, host)
+  }
   return openSession(id)
 }
 
@@ -152,8 +161,7 @@ export async function listSessions(): Promise<void> {
 }
 
 export async function removeSession(id: string): Promise<void> {
-  await findSession(sessionId(id))
-  const m = sessionHost(id)
+  const m = (await findSession(sessionId(id))) ?? sessionHost(id)
   const removed = await withCluster(m, async (cluster) => removeSessionFrom(cluster, id))
   if (removed.outcome === 'missing') fail(`${m} has no session ${id}`)
   if (removed.outcome === 'lost') fail(`Session ${id} has lost its container, so its work cannot be checked; its workspace stays on ${m}`)

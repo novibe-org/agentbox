@@ -70,10 +70,13 @@ function label(world, login, name, issue, { runsOn, probe = 'true' } = {}) {
     spec: { podSelector: {}, policyTypes: ['Egress'], egress: [{ to: [{ ipBlock: { cidr: `${world.github.address}/32` } }], ports: [{ port: Number(new URL(world.github.api).port) }] }] },
   }
   succeeded(kubectl(['apply', '-f', '-'], JSON.stringify(gitHub)))
-  succeeded(kubectl(['create', '-f', '-'], JSON.stringify(pod)))
-  succeeded(kubectl(['-n', 'arc-runners', 'wait', 'pod/job', '--for=condition=Ready', '--timeout=5m']))
-  // The runner's image is on a host that has run a job before.
-  world.labelled = Date.now()
+  // The first pod only brings the runner's image, which a host has once it has run a job.
+  for (const last of [false, true]) {
+    world.labelled = Date.now()
+    succeeded(kubectl(['create', '-f', '-'], JSON.stringify(pod)))
+    succeeded(kubectl(['-n', 'arc-runners', 'wait', 'pod/job', '--for=condition=Ready', '--timeout=5m']))
+    if (!last) succeeded(kubectl(['-n', 'arc-runners', 'delete', 'pod', 'job', '--grace-period=1']))
+  }
 
   const job = mkdtempSync(join(tmpdir(), 'agentbox-job-'))
   const caller = readFileSync(join(agentbox, 'README.md'), 'utf8').match(/```yaml\n(name: novibe\n[^`]+)```/)[1]
@@ -143,8 +146,10 @@ Then('within a minute "acme-agent" comments on issue {int} that NoVibe has start
 
 // A stand-in for Claude Code in the session shows what the developer finds when they open it.
 Then('session {string} opens on {string} with issue {int} given to NoVibe', function (session, host, number) {
-  succeeded(kubectl(['wait', `pod/${session}`, '--for=condition=Ready', '--timeout=5m']))
-  const claude = '#!/bin/sh\necho "claude in $PWD: $*"\ncat /usr/local/share/agentbox/issue.md\n'
+  // Right after the comment, and without a terminal, so without starting on the issue.
+  succeeded(spawnSync('agentbox', ['open', session], { env: this.env, encoding: 'utf8', input: 'exit\n', timeout: 300_000 }))
+  // It fails the first time, as without a login.
+  const claude = '#!/bin/sh\necho "claude in $PWD: $*"\ncat /usr/local/share/agentbox/issue.md\n[ -f /tmp/failed ] || { touch /tmp/failed; exit 1; }\n'
   const replace = `docker exec -i -u root $(docker ps -q --filter label=devcontainer.local_folder=/workspaces/${session}) sh -c 'cat > /usr/local/share/agentbox/bin/claude'`
   succeeded(kubectl(['exec', '-i', session, '--', 'sh', '-c', replace], claude))
   const open = () => spawnSync('script', ['-qec', `agentbox open ${session}`, '/dev/null'], { env: this.env, encoding: 'utf8', input: 'exit\n', timeout: 60_000 }).stdout
@@ -154,7 +159,18 @@ Then('session {string} opens on {string} with issue {int} given to NoVibe', func
   assert.doesNotMatch(opened, /to main|print your|never closed|\u200b|[\u{E0000}-\u{E007F}]/u)
   assert.equal(this.issue.number, number)
   assert.equal(this.sessionHost(session), host)
-  assert.doesNotMatch(open(), /claude in/, 'a second terminal starts on the issue again')
+  assert.match(open(), /claude in/, 'the issue is lost when Claude Code fails')
+  assert.doesNotMatch(open(), /claude in/, 'a later terminal starts on the issue again')
+
+  // The developer can remove it, and one whose repo could not be cloned.
+  const template = JSON.parse(succeeded(kubectl(['get', 'configmap', 'issue-session', '-o', 'json'])).stdout).data['session.json']
+  const missing = template.replaceAll('agentbox-issue-session', 'missing-14').replaceAll('agentbox-issue-repository', 'acme/missing').replaceAll('agentbox-issue-number', '14')
+  succeeded(kubectl(['create', '-f', '-'], JSON.stringify({ apiVersion: 'v1', kind: 'List', items: JSON.parse(missing) })))
+  const refused = this.agentbox('open', 'missing-14')
+  assert.notEqual(refused.status, 0)
+  assert.match(refused.stderr, /missing-14 was not set up: not cloned/)
+  for (const id of [session, 'missing-14']) succeeded(this.agentbox('rm', id))
+  assert.equal(kubectl(['get', 'sandboxes,pods', '-l', 'agentbox.session', '-o', 'name']).stdout, '')
 })
 
 // First as GitHub would send it, to the labeller's own runner; then from someone who has it sent to this host.
@@ -186,6 +202,14 @@ When('{string} files issue {int} {string} on "acme\\/app" with the label {string
   assert.equal(create(this, { ...owner, run_attempt: '2' }, sandboxes, root).code, 401)
   assert.equal(create(this, { ...owner, repository: 'acme/billing', repository_id: String(repositoryId('acme/billing')) }, sandboxes, root).code, 401)
   assert.match(create(this, owner, sandboxes, root).message, /the pod is not the host's session template/)
+
+  // Nor from a repo the app is no longer on, once the host is updated; that takes no restart.
+  const started = () => spawnSync('systemctl', ['show', 'k3s', '-p', 'ActiveEnterTimestamp'], { encoding: 'utf8' }).stdout
+  const before = started()
+  this.github.uninstall('acme/app')
+  succeeded(this.agentbox('host', 'update', 'devbox', '--runner'))
+  assert.equal(create(this, owner, sandboxes, root).code, 401)
+  assert.equal(started(), before)
 })
 
 Then('issue {int} has no comment by "acme-agent"', function (number) {

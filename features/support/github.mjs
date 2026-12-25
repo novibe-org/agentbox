@@ -67,7 +67,9 @@ export function startGitHub(address, trees) {
     author: (repo, branch) => git(repo, 'log', '-1', '--format=%an <%ae>', branch),
     coAuthors: (repo, branch) => git(repo, 'log', '-1', '--format=%(trailers:key=Co-authored-by,valueonly)', branch),
     pusher: (repo, branch) => git(repo, 'log', '-g', '-1', '--format=%gn', branch),
+    uninstall: (repo) => writeFileSync(join(dir, 'uninstalled'), repo),
     reset() {
+      rmSync(join(dir, 'uninstalled'), { force: true })
       rmSync(pulls, { force: true })
       rmSync(runners, { force: true })
       rmSync(comments, { force: true })
@@ -173,8 +175,10 @@ function serve(dir, address) {
       return answer(204)
     }
     if (route === 'GET /installation/repositories') {
-      const page = searchParams.get('page') === '1' ? user.repos : []
-      return answer(200, { total_count: user.repos.length, repositories: page.map((full_name) => ({ id: repositoryId(full_name), full_name, owner: { login: 'acme' } })) })
+      const uninstalled = existsSync(join(dir, 'uninstalled')) ? readFileSync(join(dir, 'uninstalled'), 'utf8') : ''
+      const installed = user.repos.filter((repo) => repo !== uninstalled)
+      const page = searchParams.get('page') === '1' ? installed : []
+      return answer(200, { total_count: installed.length, repositories: page.map((full_name) => ({ id: repositoryId(full_name), full_name, owner: { login: 'acme' } })) })
     }
     const [, commented, issue] = route.match(/^POST \/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/) ?? []
     if (commented && user.repos.includes(commented)) {

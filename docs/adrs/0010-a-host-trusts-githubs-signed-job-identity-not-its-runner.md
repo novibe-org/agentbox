@@ -47,7 +47,7 @@ It refines ADR 0007 and ADR 0009: the runner's controller reads the GitHub App's
 
 ### Confirmation
 
-A spike on the Kubernetes 1.36 API server with this configuration accepted the owner's job and refused eleven others, among them another account, another event, another workflow or ref, another host's audience and a forged signature; the accepted job could not read Secrets. Its tokens were signed by a stand-in for GitHub. k3s then judged GitHub's own tokens the same way in GitHub's CI, where a pod kept running through the restart. On the 1.36 API server the policy accepted the workflow's own session and refused sixteen altered ones, such as one with the host's disk or the app's key in it. A job on a real runner is still to be confirmed on a real host.
+A spike on the Kubernetes 1.36 API server with this configuration accepted the owner's job and refused eleven others, among them another account, another event, another workflow or ref, another host's audience and a forged signature; the accepted job could not read Secrets. Its tokens were signed by a stand-in for GitHub. k3s then judged GitHub's own tokens the same way in GitHub's CI, where a pod kept running through the restart. On the 1.36 API server the policy accepted the workflow's own session and refused eighteen altered ones, such as one with the host's disk or the app's key in it. A job on a real runner is still to be confirmed on a real host.
 
 ## Pros and Cons of the Options
 

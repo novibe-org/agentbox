@@ -52,8 +52,8 @@ export const authentication = (host: string, owner: number, repositories: number
   ],
 })
 
-// The API reads a changed configuration by itself, but has to restart once to be told of it. If it does not
-// come up again, it is put back as it was.
+// The API reads a changed configuration by itself, and says by its hash which one it uses, but has to restart
+// once to be told of it. If it does not take the new one, it is put back as it was.
 export const configureApi = (config: object) => `set -eu
 config=/etc/rancher/k3s/agentbox-authentication.json
 dropin=/etc/rancher/k3s/config.yaml.d/agentbox-issues.yaml
@@ -61,7 +61,18 @@ umask 077
 mkdir -p /etc/rancher/k3s/config.yaml.d
 echo ${Buffer.from(JSON.stringify(config)).toString('base64')} | base64 -d > "$config.new"
 printf '"kube-apiserver-arg+":\\n  - authentication-config=%s\\n' "$config" > "$config.dropin"
-if cmp -s "$config.dropin" "$dropin"; then rm "$config.dropin"; mv "$config.new" "$config"; exit 0; fi
+if cmp -s "$config.dropin" "$dropin"; then
+  rm "$config.dropin"
+  cp -p "$config" "$config.old"
+  mv "$config.new" "$config"
+  hash=$(sha256sum "$config" | cut -d ' ' -f 1)
+  for i in $(seq 60); do
+    if k3s kubectl get --raw /metrics 2>/dev/null | grep "^apiserver_authentication_config_controller_last_config_info{.*$hash" >/dev/null; then rm "$config.old"; exit 0; fi
+    sleep 2
+  done
+  mv "$config.old" "$config"
+  exit 1
+fi
 ready() { for i in $(seq 60); do k3s kubectl get --raw /readyz >/dev/null 2>&1 && return 0; sleep 2; done; return 1; }
 for file in "$config" "$dropin"; do rm -f "$file.old"; [ ! -f "$file" ] || cp -p "$file" "$file.old"; done
 mv "$config.new" "$config"
@@ -96,7 +107,7 @@ function cel(value: unknown): string {
 // Creating a pod is as good as being root on the host, so what the issue workflow creates has to be the
 // session template, for an issue of the repo that GitHub signed the job for.
 export function admission(template: KubernetesObject[]) {
-  const sandbox = template.find(({ kind }) => kind === 'Sandbox')?.spec as { podTemplate: { spec: unknown }; volumeClaimTemplates: unknown }
+  const sandbox = template.find(({ kind }) => kind === 'Sandbox')?.spec as { podTemplate: unknown; volumeClaimTemplates: unknown }
   const setup = template.find(({ kind }) => kind === 'ConfigMap')?.data?.['setup.sh']
   const isSandbox = "object.kind == 'Sandbox'"
   return [
@@ -119,7 +130,7 @@ export function admission(template: KubernetesObject[]) {
           { name: 'repository', expression: `request.userInfo.extra['${repositoryClaim}'][0]` },
         ],
         validations: [
-          { expression: `!(${isSandbox}) || object.spec.podTemplate.spec == ${cel(sandbox.podTemplate.spec)}`, message: "the pod is not the host's session template" },
+          { expression: `!(${isSandbox}) || object.spec.podTemplate == ${cel(sandbox.podTemplate)}`, message: "the pod is not the host's session template" },
           { expression: `!(${isSandbox}) || object.spec.volumeClaimTemplates == ${cel(sandbox.volumeClaimTemplates)}`, message: "the volume is not the host's session template" },
           {
             expression: `${isSandbox} || (object.metadata.name.endsWith('-setup') && !has(object.binaryData) && object.data.all(file, file in ['setup.sh', 'issue.md']) && object.data['setup.sh'] == ${JSON.stringify(setup)})`,
@@ -234,9 +245,9 @@ export async function giveRunner(host: string): Promise<void> {
   if (!organization) return fail(`The GitHub App of ${host} is not installed on any repo`)
   const asRoot = (script: string) => succeeds('ssh', ['-o', 'ControlPath=none', host, 'sudo sh -s'], { input: script })
   const sessionValues = { authorizedKey: publicKey(), githubApp: true, coAuthor: await coAuthor() }
-  console.log(`Having the Kubernetes API of ${host} check who starts a session`)
+  console.log(`Having ${host} start sessions for the issues that ${owner.login} labels, and nobody else`)
   if (!asRoot(configureApi(authentication(host, owner.id, repositories.map(({ id }) => id))))) {
-    fail(`${host} takes no issues: its Kubernetes API did not start with the new configuration, and has the one from before again`)
+    fail(`${host} takes no issues: its Kubernetes API did not take the new configuration, and has the one from before again`)
   }
   await withCluster(host, async (cluster) => {
     const install = (release: string, chart: string, namespace: string, values: object) =>
