@@ -71,6 +71,8 @@ git:
   diffRenderers:
     - command: delta --dark --paging=never --line-numbers
 YAML
+grep -qs '^PATH="/usr/local/share/agentbox/bin:$PATH"$' "$USER_HOME/.profile" || printf '\nPATH="/usr/local/share/agentbox/bin:$PATH"\n' >> "$USER_HOME/.profile"
+chown "$USERNAME:$USERNAME" "$USER_HOME/.profile"
 chown -R "$USERNAME:$USERNAME" "$USER_HOME/.config" "$USER_HOME/.ssh"
 chmod 700 "$USER_HOME/.ssh"
 
@@ -170,14 +172,6 @@ printf 'username=x-access-token\npassword=%s\n' "$token"
 SH
 chmod 755 /usr/local/share/agentbox/bin/claude /usr/local/share/agentbox/bin/gh /usr/local/share/agentbox/bin/git /usr/local/share/agentbox/git-credential-github
 
-cat > /etc/profile.d/agentbox-claude.sh <<'SH'
-if [ -s /agentbox/claude-token/token ]; then
-  CLAUDE_CODE_OAUTH_TOKEN=$(cat /agentbox/claude-token/token)
-  export CLAUDE_CODE_OAUTH_TOKEN
-fi
-SH
-
 cat >> /etc/bash.bashrc <<'SH'
-. /etc/profile.d/agentbox-claude.sh
 [ "$PWD" = "$HOME" ] && for d in /workspaces/*/; do cd "$d"; break; done
 SH

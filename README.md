@@ -263,7 +263,7 @@ agentbox host create devbox --provider hetzner   # a new host
 agentbox host update devbox                      # a host you already have, or a new token
 ```
 
-The CLI keeps the token as the Kubernetes Secret `claude-token` on the host, never in OpenTofu state or with Hetzner. The Feature's `claude` reads it at each start, and every shell in the session sets `CLAUDE_CODE_OAUTH_TOKEN` from it, so a Claude Code that updated itself into `~/.local` has it too; it comes ahead of a login in `/agentbox/claude`. A token given to a running host reaches its sessions within a minute or two; Claude Code started again from a new shell uses it. Sessions created by an agentbox up to 0.5 do not see it, and fail to rebuild their dev container with Feature 3.2: create them again.
+The CLI keeps the token as the Kubernetes Secret `claude-token` on the host, never in OpenTofu state or with Hetzner. The Feature's `claude` reads it at each start, ahead of a login in `/agentbox/claude`. It stays first on PATH in every shell, login shells such as tmux's included, so a Claude Code that updated itself into `~/.local` still starts through it. A token given to a running host reaches its sessions within a minute or two; Claude Code started again there uses it. Sessions created by an agentbox up to 0.5 do not see it, and fail to rebuild their dev container with Feature 3.2: create them again.
 
 ### GitHub with your GitHub App
 
