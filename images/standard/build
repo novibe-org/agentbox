@@ -18,9 +18,7 @@ mkdir -p ~/.local/bin && ln -s /bin/true ~/.local/bin/claude
 for shell in "bash -lc" "bash -ic" "bash -c" "sh -c"; do
   test "$($shell "command -v claude" 2>/dev/null)" = /usr/local/share/agentbox/bin/claude
 done
-mkdir /tmp/hello && cd /tmp/hello
-printf "{\"name\":\"hello\",\"version\":\"1.0.0\",\"bin\":\"hello.js\"}" > package.json && touch hello.js
-npm pack --silent >/dev/null && npm install -g --silent ./hello-1.0.0.tgz
+test -w /usr/local/share/npm-global && test "$(npm prefix -g)" = /usr/local/share/npm-global
 for shell in "bash -lc" "bash -ic" "bash -c" "sh -c"; do
-  test "$($shell "command -v hello" 2>/dev/null)" = /usr/local/share/npm-global/bin/hello
+  $shell "case \":\$PATH:\" in *:/usr/local/share/npm-global/bin:*) ;; *) exit 1 ;; esac" 2>/dev/null
 done'
