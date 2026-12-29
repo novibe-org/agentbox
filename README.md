@@ -181,7 +181,7 @@ agentbox rm fix-login
 
 `agentbox new` installs the session's chart on the host, records its host in `~/.agentbox/sessions/<id>`, and opens the session once it is set up; a failed setup is shown with its reason. A session whose workspace repo cannot be cloned, or whose image cannot be pulled for 2 minutes, is removed again, so you can start it anew under the same id. The pod sets itself up whatever happens to your machine meanwhile. A session id is unique across your hosts. `open`, `rm` and `<id>.agentbox` find the session by its record; `<id>.agentbox` goes straight into the session's dev container, through `kubectl exec` on the host.
 
-`open` uses [cmux](https://cmux.dev) when run inside it, plain `ssh` otherwise.
+`open` and `new` attach to the session's tmux session, named after it, and create it the first time; in iTerm2 with `tmux -CC`, so its windows are native tabs. What runs in it, such as Claude Code, keeps running while you are away, and after a sleep or a dropped connection `agentbox open` brings it back as you left it. Without a terminal, with `AGENTBOX_MULTIPLEXER=none`, or in a dev container without tmux (one built without the agentbox Feature), you get a plain shell. See [ADR 0011](docs/adrs/0011-sessions-open-in-tmux-not-cmux.md).
 
 ### Configuration
 
@@ -190,6 +190,7 @@ agentbox rm fix-login
 | `AGENTBOX_MACHINE` |                           | SSH host for sessions created without `--host`                           |
 | `AGENTBOX_REPO`    | this directory's `origin` | Workspace repo for `new`: a git URL, `owner/name` or `owner/name@branch` |
 | `AGENTBOX_PUBKEY`  | `~/.ssh/id_ed25519.pub`   | Public key authorized in each new session                                |
+| `AGENTBOX_MULTIPLEXER` | `tmux` | `none` opens sessions in a plain shell instead of tmux |
 | `AGENTBOX_CO_AUTHOR` | `github.user` in your git config | Your GitHub name, added as co-author to each commit in new sessions on a host with a [GitHub App](#github-with-your-github-app) |
 | `HCLOUD_TOKEN`     |                           | API token of the Hetzner project hosts are created in                    |
 | `TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_OAUTH_CLIENT_SECRET` | | OAuth client of the tailnet that `--tailnet` hosts join |
@@ -278,18 +279,6 @@ The key stays on the host, as the Kubernetes Secret `github-app`, which no sessi
 On such a host your own GitHub login is not mounted into sessions and your SSH agent is not forwarded, so an agent cannot push as you. You still open sessions with your SSH key as before. A workspace repo has to be public for now, as the host clones it without the app. Without a GitHub App, a host works with your login, as above.
 
 To appear on the work you ask for, give your git config your GitHub name with `git config --global github.user <name>`. `AGENTBOX_CO_AUTHOR` names someone else for the sessions you start with it, or no one when it is empty. Each `git commit` with a message in the session then ends with a `Co-authored-by` line with your name and your GitHub `noreply` address, never your own. Merges, reverts and messages you write in an editor do not get it.
-
-## cmux
-
-cmux opens links clicked in the terminal in its own browser. To open them in your Mac's browser instead, while keeping the session's forwarded dev servers in cmux, add this to `~/.config/cmux/cmux.json` and reload with ⌘⇧,:
-
-```jsonc
-"browser": {
-  "hostsToOpenInEmbeddedBrowser": ["localhost", "*.localhost", "127.0.0.1", "::1", "0.0.0.0"]
-}
-```
-
-Set `"openTerminalLinksInCmuxBrowser": false` instead to send every link out, localhost included.
 
 ## Best practices
 

@@ -14,6 +14,8 @@ Environment:
   AGENTBOX_MACHINE  SSH host for sessions created without --host
   AGENTBOX_REPO     workspace repo to create sessions from
   AGENTBOX_PUBKEY   key to authorize in new sessions (default: ~/.ssh/id_ed25519.pub)
+  AGENTBOX_MULTIPLEXER
+                    none to open sessions in a plain shell instead of tmux
   HCLOUD_TOKEN      API token of the Hetzner project that hosts are created in
   TAILSCALE_OAUTH_CLIENT_ID, TAILSCALE_OAUTH_CLIENT_SECRET
                     OAuth client of the tailnet that --tailnet hosts join
@@ -34,7 +36,7 @@ program
 
 program
   .command('open')
-  .description('open a session (in cmux when inside it, plain ssh otherwise)')
+  .description('open a session, in its tmux when there is a terminal')
   .argument('<id>')
   .action(openExisting)
 

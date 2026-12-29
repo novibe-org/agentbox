@@ -49,36 +49,10 @@ function recordSession(id: string, host: string): void {
 const agentForwarding = (id: string) => (hasGitHubApp(sessionHost(id)) ? [] : ['-A'])
 
 function openSession(id: string): never {
-  if (process.env.CMUX_SOCKET_PATH) openInCmux(id)
-  exec('ssh', [...agentForwarding(id), `${id}.agentbox`])
-}
-
-type CmuxWorkspace = { ref: string; remote?: { destination?: string | null } }
-type CmuxSession = { session_id: string; attachments: unknown[] }
-type CmuxPane = { ref: string; focused: boolean }
-
-function cmux<T>(args: string[]): T {
-  return JSON.parse(run('cmux', [...args, '--json']))
-}
-
-function openInCmux(id: string): never {
-  const workspace = cmux<{ workspaces: CmuxWorkspace[] }>(['workspace', 'list']).workspaces.find(
-    (w) => w.remote?.destination === `${id}.agentbox`,
-  )
-  if (!workspace) exec('cmux', ['ssh', `${id}.agentbox`, ...agentForwarding(id), '--name', id])
-  run('cmux', ['select-workspace', '--workspace', workspace.ref], { stdout: 'ignore' })
-  const panes = cmux<{ panes: CmuxPane[] }>(['list-panes', '--workspace', workspace.ref]).panes
-  const pane = panes.find((p) => p.focused) ?? panes[0]
-  const lost = cmux<{ sessions: CmuxSession[] }>(['ssh-session-list', '--workspace', workspace.ref]).sessions.filter(
-    (s) => !s.attachments.length,
-  )
-  for (const s of lost) {
-    run('cmux', ['ssh-session-attach', '--session-id', s.session_id, '--workspace', workspace.ref, ...(pane ? ['--pane', pane.ref] : [])], {
-      stdout: 'ignore',
-    })
-  }
-  if (lost.length) console.error(`Brought back ${lost.length} ${lost.length === 1 ? 'tab' : 'tabs'} of ${id}`)
-  process.exit(0)
+  const ssh = [...agentForwarding(id), `${id}.agentbox`]
+  if (process.env.AGENTBOX_MULTIPLEXER === 'none' || !process.stdin.isTTY) exec('ssh', ssh)
+  const tmux = `tmux${process.env.TERM_PROGRAM === 'iTerm.app' ? ' -CC' : ''} new-session -A -s ${id}`
+  exec('ssh', ['-t', ...ssh, `command -v tmux >/dev/null && exec ${tmux}; exec "\${SHELL:-sh}" -l`])
 }
 
 export const publicKey = () => readFileSync(process.env.AGENTBOX_PUBKEY || join(home, '.ssh/id_ed25519.pub'), 'utf8').trim()
