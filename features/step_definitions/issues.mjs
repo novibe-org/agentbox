@@ -152,7 +152,7 @@ Then('session {string} opens on {string} with issue {int} given to NoVibe', func
   const claude = '#!/bin/sh\necho "claude in $PWD: $*"\ncat /usr/local/share/agentbox/issue.md\n[ -f /tmp/failed ] || { touch /tmp/failed; exit 1; }\n'
   const replace = `docker exec -i -u root $(docker ps -q --filter label=devcontainer.local_folder=/workspaces/${session}) sh -c 'cat > /usr/local/share/agentbox/bin/claude'`
   succeeded(kubectl(['exec', '-i', session, '--', 'sh', '-c', replace], claude))
-  const open = () => spawnSync('script', ['-qec', `agentbox open ${session}`, '/dev/null'], { env: this.env, encoding: 'utf8', input: 'exit\n', timeout: 60_000 }).stdout
+  const open = () => spawnSync('script', ['-qec', `agentbox open ${session}`, '/dev/null'], { env: { ...this.env, AGENTBOX_MULTIPLEXER: 'none' }, encoding: 'utf8', input: 'exit\n', timeout: 60_000 }).stdout
   const opened = open()
   assert.match(opened, new RegExp(`claude in /workspaces/${session}: /novibe:novibe `), opened)
   assert.ok(opened.replaceAll('\r', '').includes(`# ${this.issue.title}\n\n${this.visible}`), opened)

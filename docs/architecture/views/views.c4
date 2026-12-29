@@ -44,6 +44,12 @@ views {
     agentbox.cli -> agentbox.session 'waits until set up, then connects'
   }
 
+  dynamic view openSession {
+    title 'Come back to a session after the connection dropped'
+    developer -> agentbox.cli 'agentbox open fix-login'
+    agentbox.cli -> agentbox.session 'attaches to tmux session fix-login, which kept running'
+  }
+
   dynamic view startSessionFromIssue {
     title 'Start a session from a labelled issue'
     developer -> github 'puts the label novibe on issue 12 of acme/app'
