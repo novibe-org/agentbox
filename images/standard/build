@@ -13,3 +13,8 @@ docker run --rm "$1" sh -ec '
 git --version
 python3 -m venv /tmp/venv && /tmp/venv/bin/pip --version
 for tool in fd file less make rg rsync tmux tree zip; do command -v "$tool"; done'
+token=$(mktemp -d)
+printf 'probe' > "$token/token"
+chmod -R a+rX "$token"
+docker run --rm -v "$token:/agentbox/claude-token:ro" "$1" bash -lc 'test "$CLAUDE_CODE_OAUTH_TOKEN" = probe'
+rm -rf "$token"

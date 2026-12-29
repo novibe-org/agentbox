@@ -170,6 +170,14 @@ printf 'username=x-access-token\npassword=%s\n' "$token"
 SH
 chmod 755 /usr/local/share/agentbox/bin/claude /usr/local/share/agentbox/bin/gh /usr/local/share/agentbox/bin/git /usr/local/share/agentbox/git-credential-github
 
+cat > /etc/profile.d/agentbox-claude.sh <<'SH'
+if [ -s /agentbox/claude-token/token ]; then
+  CLAUDE_CODE_OAUTH_TOKEN=$(cat /agentbox/claude-token/token)
+  export CLAUDE_CODE_OAUTH_TOKEN
+fi
+SH
+
 cat >> /etc/bash.bashrc <<'SH'
+. /etc/profile.d/agentbox-claude.sh
 [ "$PWD" = "$HOME" ] && for d in /workspaces/*/; do cd "$d"; break; done
 SH
