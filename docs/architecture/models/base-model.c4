@@ -111,8 +111,8 @@ model {
     cli -> session 'lists, waits until set up, and checks for unpushed work before deleting' {
       technology 'kubectl, over the SSH tunnel'
     }
-    cli -> session 'connects to' {
-      technology 'SSH, through kubectl exec on the host'
+    cli -> session 'attaches the developer\'s terminal to the session\'s tmux, or opens a plain shell' {
+      technology 'SSH, through kubectl exec on the host; tmux, with -CC in iTerm2'
     }
     cli -> claudeToken 'writes CLAUDE_CODE_OAUTH_TOKEN from the developer\'s environment to, on host create and host update' {
       technology 'kubectl, over the SSH tunnel'
