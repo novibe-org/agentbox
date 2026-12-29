@@ -12,4 +12,4 @@ npx -y @devcontainers/cli@0.89.0 build --workspace-folder "$dir" --label org.ope
 docker run --rm "$1" sh -ec '
 git --version
 python3 -m venv /tmp/venv && /tmp/venv/bin/pip --version
-for tool in fd file less make rg rsync tree zip; do command -v "$tool"; done'
+for tool in fd file less make rg rsync tmux tree zip; do command -v "$tool"; done'
