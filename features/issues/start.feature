@@ -15,7 +15,7 @@ Feature: Start on an issue
     And "acme/app" has issue 12 "Export orders as CSV"
     When "dev-42" puts the label "novibe" on issue 12
     Then within a minute "acme-agent" comments on issue 12 that NoVibe has started in session "app-12"
-    And session "app-12" opens on "devbox" with issue 12 given to NoVibe
+    And session "app-12" opens on "devbox" in NoVibe's conversation about issue 12
 
   Scenario Outline: An issue someone else labels does not start on the developer's host
     Given developer "dev-42" has host "devbox", which takes issues from "acme"
