@@ -263,7 +263,7 @@ agentbox host create devbox --provider hetzner   # a new host
 agentbox host update devbox                      # a host you already have, or a new token
 ```
 
-The CLI keeps the token as the Kubernetes Secret `claude-token` on the host, never in OpenTofu state or with Hetzner. The Feature's `claude` reads it at each start, ahead of a login in `/agentbox/claude`. A token given to a running host reaches its sessions within a minute or two; Claude Code started again there uses it. Sessions created by an agentbox up to 0.5 do not see it, and fail to rebuild their dev container with Feature 3.2: create them again.
+The CLI keeps the token as the Kubernetes Secret `claude-token` on the host, never in OpenTofu state or with Hetzner. The Feature's `claude` reads it at each start, ahead of a login in `/agentbox/claude`. It stays first on PATH in every shell, login shells such as tmux's included, so a Claude Code that updated itself still starts through it. `npm install -g` needs no `sudo` and no prefix of your own: it installs into `/usr/local/share/npm-global`, which `node` owns and every shell has on PATH, and that is where Claude Code updates itself too. A token given to a running host reaches its sessions within a minute or two; Claude Code started again there uses it. Sessions created by an agentbox up to 0.5 do not see it, and fail to rebuild their dev container with Feature 3.2: create them again.
 
 ### GitHub with your GitHub App
 
