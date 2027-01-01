@@ -15,7 +15,7 @@ SECURITY_AUDIT=c1c8a8c1471069fb0e188eeaff69b8e8db6564a8
 apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
   ca-certificates curl fd-find file git less make openssh-server python3 python3-pip python3-venv \
-  ripgrep rsync tree unzip xz-utils zip >/dev/null
+  ripgrep rsync tmux tree unzip xz-utils zip >/dev/null
 rm -rf /var/lib/apt/lists/*
 # Debian and Ubuntu call it fdfind, as another package has fd.
 ln -sf "$(command -v fdfind)" "$BIN/fd"
