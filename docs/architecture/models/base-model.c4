@@ -133,7 +133,7 @@ model {
     }
     issueRunner -> githubAppKey 'has its controller, not its job pods, register it with GitHub with, from a copy the host keeps beside the runners'
     issueRunner -> issueWorkflow 'runs'
-    cli -> sessionTemplate 'renders the session chart into, with the developer\'s public key, co-author and GitHub account'
+    cli -> sessionTemplate 'renders the session chart into, with the developer\'s public key and co-author'
     issueWorkflow -> sessionTemplate 'reads, and puts the issue in'
     issueWorkflow -> session 'starts' {
       technology 'The host\'s Kubernetes API, with the job\'s OpenID Connect token from GitHub'
@@ -165,8 +165,8 @@ model {
   agentbox.session -> github 'comments on the issue it was started for on' {
     technology 'GitHub REST API, with the GitHub App token'
   }
-  agentbox.session -> github 'asks NoVibe\'s questions on the issue on, labels it while it waits, and takes the host owner\'s replies from' {
-    technology 'GitHub REST API, polled while a question waits, with the GitHub App token'
+  agentbox.session -> github 'posts NoVibe\'s questions to the issue, and labels it while it waits, on' {
+    technology 'GitHub REST API, with the GitHub App token'
   }
   agentbox.issueRunner -> github 'waits for jobs from' {
     technology 'GitHub Actions, HTTPS long poll, outbound only'

@@ -60,7 +60,6 @@ views {
     agentbox.session -> github 'comments on issue 12'
     agentbox.session -> github 'asks on issue 12 what only the developer can decide, and waits'
     developer -> github 'replies on issue 12'
-    agentbox.session -> github 'finds the reply, and carries on in the same conversation'
   }
 
   deployment view deployment {
