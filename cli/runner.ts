@@ -1,6 +1,6 @@
 import { version } from '../package.json'
 import { fail, succeeds } from '../lib/process.ts'
-import { apiGroup, installController, sessionTemplate } from './chart.ts'
+import { installController, sessionTemplate } from './chart.ts'
 import { withCluster, type Cluster } from './cluster.ts'
 import { api, coAuthor, developerLogin, get, hasGitHubApp } from './github.ts'
 import { publicKey } from './session.ts'
@@ -93,48 +93,7 @@ k3s kubectl get secret github-app -o json | jq --arg installation "$installation
 }' | k3s kubectl apply --server-side --force-conflicts --field-manager=agentbox -f - >/dev/null
 `
 
-// A job creates issues of its own repo only, the one GitHub signed it for.
-const admission = [
-  {
-    apiVersion: 'admissionregistration.k8s.io/v1',
-    kind: 'ValidatingAdmissionPolicy',
-    metadata: { name: 'issue-workflow' },
-    spec: {
-      failurePolicy: 'Fail',
-      matchConstraints: { resourceRules: [{ apiGroups: [apiGroup], apiVersions: ['*'], operations: ['CREATE'], resources: ['issues'] }] },
-      matchConditions: [{ name: 'issue-workflow', expression: `request.userInfo.username == '${issueWorkflow}'` }],
-      validations: [
-        {
-          expression: `object.spec.url.startsWith(${JSON.stringify(`${github}/`)} + request.userInfo.extra['${repositoryClaim}'][0] + '/issues/')`,
-          message: 'the issue is not of the repo GitHub signed the job for',
-        },
-      ],
-    },
-  },
-  {
-    apiVersion: 'admissionregistration.k8s.io/v1',
-    kind: 'ValidatingAdmissionPolicyBinding',
-    metadata: { name: 'issue-workflow' },
-    spec: { policyName: 'issue-workflow', validationActions: ['Deny'] },
-  },
-]
-
-// All that the issue workflow may do.
-const permissions = [
-  {
-    apiVersion: 'rbac.authorization.k8s.io/v1',
-    kind: 'Role',
-    metadata: { name: 'issue-workflow' },
-    rules: [{ apiGroups: [apiGroup], resources: ['issues'], verbs: ['create'] }],
-  },
-  {
-    apiVersion: 'rbac.authorization.k8s.io/v1',
-    kind: 'RoleBinding',
-    metadata: { name: 'issue-workflow' },
-    roleRef: { apiGroup: 'rbac.authorization.k8s.io', kind: 'Role', name: 'issue-workflow' },
-    subjects: [{ apiGroup: 'rbac.authorization.k8s.io', kind: 'User', name: issueWorkflow }],
-  },
-]
+const formerRules = ['rolebinding', 'role', 'validatingadmissionpolicybinding', 'validatingadmissionpolicy'].map((kind) => `${kind}/issue-workflow`)
 
 // A job can be someone else's, so it reaches the internet and the Kubernetes API, but not the sessions,
 // the host, its cloud provider's metadata or the tailnet.
@@ -222,8 +181,10 @@ export async function giveRunner(host: string): Promise<void> {
     const session = sessionTemplate(cluster, sessionValues, github, api)
     const template = { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'issue-session' }, data: { 'session.json': JSON.stringify(session) } }
     const namespaces = [runnerControllerNamespace, runnerNamespace].map((name) => ({ apiVersion: 'v1', kind: 'Namespace', metadata: { name } }))
-    cluster.run('kubectl', ['apply', '--server-side', '--force-conflicts', '--field-manager=agentbox', '-f', '-'], JSON.stringify({ apiVersion: 'v1', kind: 'List', items: [...namespaces, runnerNetwork(cluster), ...admission, ...permissions, template] }))
-    installController(cluster)
+    cluster.run('kubectl', ['apply', '--server-side', '--force-conflicts', '--field-manager=agentbox', '-f', '-'], JSON.stringify({ apiVersion: 'v1', kind: 'List', items: [...namespaces, runnerNetwork(cluster), template] }))
+    installController(cluster, { github, issueWorkflow: { user: issueWorkflow, repositoryClaim } })
+    // An agentbox up to 0.11 let the issue workflow create sessions.
+    cluster.run('kubectl', ['delete', ...formerRules, '--ignore-not-found'])
     if (!asRoot(copyAppKey)) fail(`${host} takes no issues: its runner did not get the key of its GitHub App`)
     install('arc', `gha-runner-scale-set-controller@${runnerControllerChart}`, runnerControllerNamespace, runnerControllerValues)
     install(host, `gha-runner-scale-set@${scaleSetChart}`, runnerNamespace, scaleSetValues(host, owner.login, organization))

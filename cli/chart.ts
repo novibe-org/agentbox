@@ -9,13 +9,14 @@ import defaults from '../chart/values.yaml' with { type: 'text' }
 import controllerChartFile from '../charts/controller/Chart.yaml' with { type: 'text' }
 import issueDefinition from '../charts/controller/templates/agentbox.novibe.org_issues.yaml' with { type: 'text' }
 import controllerTemplate from '../charts/controller/templates/controller.yaml' with { type: 'text' }
+import issueWorkflowRules from '../charts/controller/templates/issue-workflow.yaml' with { type: 'text' }
 import controllerRole from '../charts/controller/templates/role.yaml' with { type: 'text' }
 import controllerDefaults from '../charts/controller/values.yaml' with { type: 'text' }
 import { fail } from '../lib/process.ts'
 import type { Cluster } from './cluster.ts'
 
 // The group of the host's own resources, as in api/.
-export const apiGroup = 'agentbox.novibe.org'
+const apiGroup = 'agentbox.novibe.org'
 const controllerRelease = 'agentbox-controller'
 const controllerNamespace = 'agentbox-system'
 
@@ -53,6 +54,7 @@ const controllerChart = {
   'templates/issues.yaml': issueDefinition,
   'templates/controller.yaml': controllerTemplate,
   'templates/role.yaml': controllerRole,
+  'templates/issue-workflow.yaml': issueWorkflowRules,
 }
 
 function withChart<T>(files: Record<string, string>, work: (dir: string) => T): T {
@@ -66,10 +68,15 @@ function withChart<T>(files: Record<string, string>, work: (dir: string) => T): 
   }
 }
 
-export function installController(cluster: Cluster): void {
-  withChart(controllerChart, (dir) =>
-    cluster.run('helm', ['upgrade', '--install', controllerRelease, dir, '--namespace', controllerNamespace, '--create-namespace', '--wait', '--timeout', '5m']),
-  )
+export type ControllerValues = { github: string; issueWorkflow: { user: string; repositoryClaim: string } }
+
+export function installController(cluster: Cluster, values: ControllerValues): void {
+  withChart(controllerChart, (dir) => {
+    const valuesFile = join(dir, 'controller-values.json')
+    writeFileSync(valuesFile, JSON.stringify(values))
+    const into = ['--namespace', controllerNamespace, '--create-namespace', '--wait', '--timeout', '5m']
+    cluster.run('helm', ['upgrade', '--install', controllerRelease, dir, ...into, '-f', valuesFile])
+  })
 }
 
 export function installSession(cluster: Cluster, id: string, values: SessionValues): Installed {
