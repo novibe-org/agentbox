@@ -66,6 +66,10 @@ model {
       description 'The host owner\'s token from claude setup-token, kept as the Kubernetes Secret claude-token on the host.'
       technology 'Kubernetes Secret, encrypted at rest by k3s, except on hosts created before it was told to'
     }
+    claudeConfiguration = store 'Claude configuration' {
+      description 'What the host owner sets up once for Claude Code in every session, such as settings, plugins and CLAUDE.md, in a directory on the host that no running session mounts.'
+      technology 'Claude Code configuration directory'
+    }
     githubAppKey = store 'GitHub App key' {
       description 'The host owner\'s GitHub App: its id and private key, kept as the Kubernetes Secret github-app on the host, which no session mounts.'
       technology 'Kubernetes Secret'
@@ -133,6 +137,9 @@ model {
     cli -> claudeToken 'writes CLAUDE_CODE_OAUTH_TOKEN from the developer\'s environment to, on host create and host update' {
       technology 'kubectl, over the SSH tunnel'
     }
+    cli -> claudeConfiguration 'opens Claude Code on, in a pod of its own that ends with it, for the developer to change' {
+      technology 'kubectl, over the SSH tunnel; the standard dev container\'s image'
+    }
     cli -> githubAppKey 'writes GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY from the developer\'s environment to, on host create' {
       technology 'kubectl, over the SSH tunnel'
     }
@@ -144,6 +151,9 @@ model {
     }
     session -> githubToken 'mounts as an optional directory, which Kubernetes keeps current, and passes it on to its dev container'
     session -> claudeToken 'mounts as an optional directory, which Kubernetes keeps current, and passes it on to its dev container'
+    session -> claudeConfiguration 'copies, without its sign-ins, into a directory of its own volume before it first starts' {
+      technology 'Kubernetes init container, the only one of the pod that mounts both'
+    }
     cli -> issueRunner 'installs on the host when the developer asks for it, and has the host\'s Kubernetes API accept the issue workflow from the host owner only' {
       technology 'Helm over the SSH tunnel; Kubernetes AuthenticationConfiguration, written over SSH'
     }
@@ -172,7 +182,7 @@ model {
     sessionChart -> sessionImage 'runs each session pod from, pinned by the digest of the CLI\'s release'
     session -> standardImage 'runs the dev container from, for a workspace that names it or an issue\'s repo that has none, building nothing'
     standardImage -> feature 'is built with, beside the Features of Claude Code and the GitHub CLI'
-    feature -> claudeToken 'has Claude Code read at each start, ahead of the login in the shared Claude directory'
+    feature -> claudeToken 'has Claude Code read at each start'
   }
 
   developer -> agentbox.cli 'creates hosts and sessions with'
