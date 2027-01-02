@@ -31,7 +31,9 @@ Chosen option: "Suspend the session at a question, and resume its conversation w
 
 **It runs in tmux, in auto mode.** The session starts Claude Code in the tmux session that `agentbox open` attaches to (ADR 0011). In auto mode, Claude Code checks risky actions itself and blocks them.
 
-**A hook hands the question over.** Claude Code calls a `PreToolUse` hook, a small Go program, for its question dialog. With a terminal attached, the hook does nothing and the dialog appears. With none, it creates a `Question` on the host and returns at once, and Claude Code ends its turn. While the host does not answer, it tries again for up to four minutes; after that the dialog appears in the terminal. The NoVibe plugin stays as it is.
+**Hooks hand the question over once Claude Code is done.** Claude Code calls a small Go program for its question dialog (`PreToolUse`) and at the end of each turn (`Stop`). With a terminal attached, the dialog appears. With none, the program keeps the question in the session, and Claude Code ends its turn. At the end of a turn with nothing left running in the background, such as a subagent, the program creates a `Question` on the host. If a terminal is attached by then, it has Claude Code ask there instead. The NoVibe plugin stays as it is.
+
+**A command that never ends does not hold the question back.** Once neither the conversation nor a subagent has written anything for 10 minutes, and no terminal is attached, the question goes to the host anyway. This also covers a turn that ended with an error, and a host that did not answer.
 
 **The controller does the rest** (ADR 0013). It posts the question on the issue and suspends the session through Agent Sandbox, which removes the pod and keeps its volume. A reply on the issue runs the issue workflow on the host's runner, which creates an `IssueComment` (ADR 0010). One that is newer than the open question of its issue is the answer. The controller puts it into the session's setup and resumes the session, whose setup starts Claude Code with `--resume` and the reply as its next message.
 
@@ -47,7 +49,10 @@ It shaped the views `containers`, `deployment` and `answerQuestion`.
 
 * Good, because many questions can be open on a small host
 * Good, because a question and its reply are resources, so neither the host's nor the session's restart loses them
-* Good, because no process waits, so no time limit of Claude Code applies
+* Good, because nothing waits for the reply, so no time limit of Claude Code applies
+* Good, because a subagent at work is not cut off by a question
+* Bad, because a question reaches the developer only after the work in the background, and a command that is silent for 10 minutes is cut off
+* Bad, because a terminal opened in the seconds in which the question is posted is disconnected by the suspension
 * Bad, because a reply takes as long as GitHub, a runner and the setup of the dev container need; one that a repo builds itself can take minutes
 * Bad, because what ran in the dev container is gone after a question, such as a dev server or a package installed outside the workspace
 * Bad, because the CLI has to resume a suspended session before it can open it or check its work
@@ -61,6 +66,7 @@ It shaped the views `containers`, `deployment` and `answerQuestion`.
 Trials on 2027-01-02 with Claude Code 2.1.357 in tmux, in auto mode, logged in with a token as on a host:
 
 * A hook refused the question dialog with the reason that the question is on the issue. Claude Code ended its turn without assuming an answer. After its process was ended, `--resume` with the reply went on in the same conversation, twice in a row, with all that was said before.
+* With a command running in the background, the question reached a stand-in for the host only when the command had ended, and with one that did not end, after the quiet time, shortened to 8 seconds. With a terminal opened before the turn ended, the dialog appeared there and the host got nothing.
 * A channel written in Go got a reply into an idle session. At each start, Claude Code asked to confirm the development flag. Waiting took 200 MB for Claude Code alone, without the dev container.
 * A hook that waited for a file, in a trial the day before, accepted one free-text reply to two questions.
 

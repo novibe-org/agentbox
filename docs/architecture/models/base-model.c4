@@ -95,8 +95,8 @@ model {
       technology 'Kubernetes custom resource Question'
     }
     questionHook = library 'Question hook' {
-      description 'The program in a session that starts Claude Code in its conversation, and that Claude Code calls for each question.'
-      technology 'Go, Claude Code PreToolUse hook'
+      description 'The program in a session that starts Claude Code in its conversation, and that Claude Code calls for each question and at the end of each turn.'
+      technology 'Go, Claude Code PreToolUse and Stop hooks'
     }
     controller = application 'Controller' {
       description 'Does on the host what its issues call for, one per host.'
@@ -185,7 +185,7 @@ model {
     session -> questionHook 'has Claude Code call'
     questionHook -> claudeToken 'keeps out of questions'
     questionHook -> githubToken 'keeps out of questions'
-    questionHook -> question 'creates, when no terminal is attached' {
+    questionHook -> question 'creates, when the turn has ended, nothing runs in the background and no terminal is attached' {
       technology 'The host\'s Kubernetes API, with a token of the session that may do nothing else'
     }
     controller -> question 'watches, and records what it did for it in' {
