@@ -1,0 +1,90 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+    helm.sh/resource-policy: keep
+  name: issuecomments.agentbox.novibe.org
+spec:
+  group: agentbox.novibe.org
+  names:
+    kind: IssueComment
+    listKind: IssueCommentList
+    plural: issuecomments
+    singular: issuecomment
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.issueURL
+      name: Issue
+      type: string
+    - jsonPath: .spec.author
+      name: Author
+      type: string
+    - jsonPath: .spec.createdAt
+      name: Created
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: IssueComment is a comment of the host's owner on an issue that
+          waits for a reply.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: IssueCommentSpec is the comment as it was written.
+            properties:
+              author:
+                maxLength: 256
+                minLength: 1
+                type: string
+              body:
+                maxLength: 65536
+                minLength: 1
+                type: string
+              createdAt:
+                format: date-time
+                type: string
+              id:
+                description: id is GitHub's number of the comment. A later comment
+                  has a higher one.
+                format: int64
+                minimum: 1
+                type: integer
+              issueURL:
+                description: issueURL links the issue, as https://github.com/acme/app/issues/12.
+                maxLength: 512
+                type: string
+            required:
+            - author
+            - body
+            - createdAt
+            - id
+            - issueURL
+            type: object
+            x-kubernetes-validations:
+            - message: a comment does not change
+              rule: self == oldSelf
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}

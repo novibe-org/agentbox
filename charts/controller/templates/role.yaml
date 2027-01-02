@@ -14,6 +14,24 @@ rules:
   - get
   - update
 - apiGroups:
+  - ""
+  resourceNames:
+  - github-token
+  resources:
+  - secrets
+  verbs:
+  - get
+- apiGroups:
+  - agentbox.novibe.org
+  resources:
+  - issuecomments
+  - questions
+  verbs:
+  - get
+  - list
+  - patch
+  - watch
+- apiGroups:
   - agentbox.novibe.org
   resources:
   - issues
@@ -31,6 +49,7 @@ rules:
   - agentbox.novibe.org
   resources:
   - issues/status
+  - questions/status
   verbs:
   - patch
 - apiGroups:
@@ -40,3 +59,6 @@ rules:
   verbs:
   - create
   - get
+  - list
+  - patch
+  - watch

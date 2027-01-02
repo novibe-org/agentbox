@@ -52,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [features-build, token-later, token-and-timed, session-creation, host-creation, listing-removal, github-app, github-login, start-failure, co-author, issues, other]
+        group: [features-build, token-later, token-and-timed, session-creation, host-creation, listing-removal, github-app, github-login, start-failure, co-author, issues, questions, other]
     env:
       SCENARIOS: |
         features-build: A new session opens with the workspace set up
@@ -76,6 +76,9 @@ jobs:
         issues: NoVibe starts on an issue the developer labels
         issues: NoVibe starts on an issue although the host restarts right after the label
         issues: An issue someone else labels does not start on the developer's host
+        questions: NoVibe asks the developer on the issue
+        questions: NoVibe carries on with the developer's reply
+        questions: Someone else's reply does not answer NoVibe's question
         start-failure: A session from a repo that does not exist is refused
         start-failure: A session whose image cannot be pulled is given up after 2 minutes
     steps:
@@ -97,7 +100,7 @@ jobs:
       - name: Build the session image and the standard dev container
         run: |
           runner=$(hostname -I | cut -d' ' -f1)
-          docker build -q -t localhost:5000/agentbox/session images/session
+          docker build -q -t localhost:5000/agentbox/session -f images/session/Dockerfile .
           ci=$RUNNER_TEMP/session-ci
           mkdir -p "$ci"
           echo "{\"insecure-registries\": [\"$runner:5000\"]}" > "$ci/daemon.json"
@@ -111,7 +114,7 @@ jobs:
           STANDARD=$runner:5000/agentbox/devcontainer:ci perl -pi -e 's|^standardImage: .*|standardImage: $ENV{STANDARD}|' charts/session/values.yaml
           echo "AGENTBOX_TEST_STANDARD_IMAGE=$runner:5000/agentbox/devcontainer:ci" >> "$GITHUB_ENV"
       - name: Build the controller's image
-        if: contains(fromJSON('["issues", "other"]'), matrix.group)
+        if: contains(fromJSON('["issues", "questions", "other"]'), matrix.group)
         run: |
           docker build -q -t localhost:5000/agentbox/controller -f images/controller/Dockerfile .
           docker push -q localhost:5000/agentbox/controller

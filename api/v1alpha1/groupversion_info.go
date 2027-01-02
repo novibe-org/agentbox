@@ -12,7 +12,7 @@ var (
 	GroupVersion = schema.GroupVersion{Group: "agentbox.novibe.org", Version: "v1alpha1"}
 
 	SchemeBuilder = runtime.NewSchemeBuilder(func(scheme *runtime.Scheme) error {
-		scheme.AddKnownTypes(GroupVersion, &Issue{}, &IssueList{})
+		scheme.AddKnownTypes(GroupVersion, &Issue{}, &IssueList{}, &Question{}, &QuestionList{}, &IssueComment{}, &IssueCommentList{})
 		metav1.AddToGroupVersion(scheme, GroupVersion)
 		return nil
 	})

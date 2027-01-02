@@ -3,6 +3,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { startClaude } from './claude.mjs'
 import { startGitHub } from './github.mjs'
 
 setDefaultTimeout(20 * 60 * 1000)
@@ -22,6 +23,7 @@ const sessionImage = readFileSync(join(repo, 'charts/session/values.yaml'), 'utf
 let agent
 let daemon
 let github
+let claude
 
 BeforeAll(() => {
   if (process.env.AGENTBOX_E2E !== '1') {
@@ -59,6 +61,7 @@ BeforeAll(() => {
     })
   }
   if (!cloud) github = startGitHub(runner, join(fixtures, 'tree'))
+  if (!cloud) claude = startClaude(runner)
   execFileSync('sudo', ['chown', '-R', '1000:1000', fixtures])
   if (!cloud) daemon = spawn('git', ['daemon', '--reuseaddr', '--export-all', `--base-path=${fixtures}`, fixtures], { stdio: 'ignore' })
 })
@@ -80,6 +83,7 @@ function repository(name, files) {
 AfterAll(() => {
   daemon?.kill()
   github?.stop()
+  claude?.stop()
   if (agent) execFileSync('ssh-agent', ['-k'], { env: { ...process.env, ...agent }, stdio: 'ignore' })
   execFileSync('sudo', ['rm', '-rf', fixtures])
 })
@@ -91,12 +95,13 @@ function reset() {
     spawnSync('sudo', ['sh', '-c', `${uninstall('devbox', 'arc-runners')}; ${uninstall('arc', 'arc-systems')}`], { stdio: 'ignore' })
     spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'namespace', 'arc-runners', 'arc-systems', '--ignore-not-found', '--timeout=2m'], { stdio: 'ignore' })
     spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'namespace', 'agentbox-system', '--ignore-not-found', '--timeout=2m'], { stdio: 'ignore' })
-    spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'issues.agentbox.novibe.org', '--all', '--wait=true'], { stdio: 'ignore' })
+    spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'issues.agentbox.novibe.org,questions.agentbox.novibe.org,issuecomments.agentbox.novibe.org', '--all', '--wait=true'], { stdio: 'ignore' })
     spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'sandbox', '--all', '--wait=true'], { stdio: 'ignore' })
     spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'externalsecret,githubaccesstoken', '--all', '--wait=true'], { stdio: 'ignore' })
     execFileSync('sudo', ['k3s', 'kubectl', 'delete', 'pod,pvc,configmap,secret', '--all', '--wait=true'], { stdio: 'ignore' })
   }
   spawnSync('sudo', ['rm', '-f', '/var/lib/agentbox/claude/.credentials.json', '/var/lib/agentbox/gh/hosts.yml', '/var/lib/agentbox/git/config'])
+  spawnSync('sudo', ['rm', '-rf', ...['settings.json', '.claude.json', 'commands', 'projects'].map((name) => `/var/lib/agentbox/claude/${name}`)])
   github?.reset()
   rmSync(testHosts, { force: true })
   rmSync(join(home, '.agentbox'), { recursive: true, force: true })
@@ -124,7 +129,7 @@ After(function ({ result }) {
     const pods = spawnSync('sudo', ['k3s', 'kubectl', 'describe', 'pods'], { encoding: 'utf8' })
     const logs = spawnSync('sudo', ['k3s', 'kubectl', 'logs', '-l', 'agentbox.session', '--tail', '40'], { encoding: 'utf8' })
     console.error(`--- session pods\n${pods.stdout}${logs.stdout}${logs.stderr}`)
-    const controller = spawnSync('sudo', ['sh', '-c', 'k3s kubectl get issues.agentbox.novibe.org -o yaml; k3s kubectl -n agentbox-system get pods; k3s kubectl -n agentbox-system logs deployment/agentbox-controller --tail 40'], { encoding: 'utf8' })
+    const controller = spawnSync('sudo', ['sh', '-c', 'k3s kubectl get issues.agentbox.novibe.org,questions.agentbox.novibe.org,issuecomments.agentbox.novibe.org,sandboxes -o yaml; k3s kubectl -n agentbox-system get pods; k3s kubectl -n agentbox-system logs deployment/agentbox-controller --tail 40'], { encoding: 'utf8' })
     console.error(`--- controller\n${controller.stdout}${controller.stderr}`)
     const runners = spawnSync('sudo', ['sh', '-c', 'k3s kubectl -n arc-runners get autoscalingrunnerset -o yaml; k3s kubectl -n arc-systems get pods; k3s kubectl -n arc-systems logs --all-containers --prefix --tail 40 -l app.kubernetes.io/part-of=gha-rs-controller; k3s kubectl -n arc-systems get events; journalctl -u k3s --no-pager | grep -i "unable to authenticate\|oidc" | tail -5 | sed -E "s/eyJ[A-Za-z0-9._-]+/[token]/g"'], { encoding: 'utf8' })
     console.error(`--- runners\n${runners.stdout}${runners.stderr}`)
@@ -147,6 +152,7 @@ class World {
     this.unblock = []
     this.sessionImage = sessionImage
     this.github = github
+    this.claude = claude
     this.env = {
       ...process.env,
       ...agent,

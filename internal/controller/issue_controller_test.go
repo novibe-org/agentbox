@@ -14,7 +14,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -25,8 +24,7 @@ import (
 )
 
 var (
-	api        client.WithWatch
-	sandboxGVK = schema.GroupVersionKind{Group: "agents.x-k8s.io", Version: "v1beta1", Kind: "Sandbox"}
+	api client.WithWatch
 )
 
 const template = `[
@@ -42,7 +40,7 @@ func TestMain(m *testing.M) {
 func runWithAPI(m *testing.M) int {
 	environment := &envtest.Environment{
 		CRDInstallOptions: envtest.CRDInstallOptions{
-			Paths:              []string{filepath.Join("..", "..", "charts", "controller", "templates", "agentbox.novibe.org_issues.yaml")},
+			Paths:              []string{filepath.Join("..", "..", "charts", "controller", "templates", "agentbox.novibe.org_issues.yaml"), filepath.Join("..", "..", "charts", "controller", "templates", "agentbox.novibe.org_questions.yaml"), filepath.Join("..", "..", "charts", "controller", "templates", "agentbox.novibe.org_issuecomments.yaml")},
 			ErrorIfPathMissing: true,
 			CRDs:               []*apiextensionsv1.CustomResourceDefinition{sandboxDefinitionWithAnySpec()},
 		},
@@ -109,7 +107,7 @@ func issue12(namespace string) *agentboxv1alpha1.Issue {
 }
 
 func setupOf(issue *agentboxv1alpha1.Issue) client.ObjectKey {
-	return client.ObjectKey{Namespace: issue.Namespace, Name: issue.Name + "-setup"}
+	return client.ObjectKey{Namespace: issue.Namespace, Name: issue.Name + setupSuffix}
 }
 
 func reconcile(t *testing.T, through client.Client, issue *agentboxv1alpha1.Issue) error {

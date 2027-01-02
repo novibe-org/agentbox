@@ -223,6 +223,8 @@ name: novibe
 on:
   issues:
     types: [labeled]
+  issue_comment:
+    types: [created]
 
 permissions:
   id-token: write
@@ -234,7 +236,11 @@ jobs:
 
 Each `agentbox host update devbox --runner` has the host accept the repos the GitHub App is installed on at that time, and the workflow of that agentbox version. Run it again after installing the app on another repo and after an upgrade, and move the version in the repos along. Install the app on selected repos rather than on all: the host runs the dev container of a repo it takes issues from, with your Claude token in it.
 
-A label on issue 12 of `acme/app` starts session `app-12`, which comments on the issue that NoVibe has started. The session is a clone of the issue's repo, in the repo's own dev container or else the [standard one](#the-standard-dev-container). `agentbox open app-12` opens it once its dev container is up, and hands the issue to Claude Code with the [NoVibe](https://github.com/novibe-org/novibe) plugin, which the host's Claude Code needs to have.
+A label on issue 12 of `acme/app` starts session `app-12`, which comments on the issue that NoVibe has started. The session is a clone of the issue's repo, in the repo's own dev container or else the [standard one](#the-standard-dev-container). Claude Code works on the issue there in auto mode, with the [NoVibe](https://github.com/novibe-org/novibe) plugin, which the host's Claude Code needs to have. `agentbox open app-12` shows you its terminal.
+
+When NoVibe needs a decision and nobody has the session's terminal open, it asks on the issue, labels it `novibe:waiting` and assigns it to you. It does so once what still runs in the session, such as a subagent, is done, or after 10 minutes without activity. The session is suspended until you reply: its container goes, its clone and the conversation stay. Reply on the issue in your own words, and NoVibe carries on in the same conversation. Only your first comment after the question counts; what others write is ignored. To answer in the terminal instead, open the session, which resumes it. See [ADR 0012](docs/adrs/0012-sessions-work-unattended-in-tmux-and-ask-on-the-issue.md).
+
+For replies, set the organization's Actions variable `AGENTBOX_HOST_OWNERS` to the GitHub names of those who have a host, such as `["dev-42", "dev-24"]`, so that no job waits for a host that does not exist.
 
 The repo has to be public: the host clones it without a login. Hosts of one organization need different names, as GitHub tells its runners apart by them.
 

@@ -1,0 +1,60 @@
+# What a job of the issue workflow may do for a reply: create issue comments, of the repo GitHub signed the job for.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agentbox-reply-workflow
+  namespace: default
+rules:
+  - apiGroups: [agentbox.novibe.org]
+    resources: [issuecomments]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentbox-reply-workflow
+  namespace: default
+  # Last, as Helm creates the policy that limits this right after all else.
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agentbox-reply-workflow
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: {{ required "replyWorkflow.user is required" .Values.replyWorkflow.user | quote }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agentbox-reply-workflow
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [agentbox.novibe.org]
+        apiVersions: ["*"]
+        operations: [CREATE]
+        resources: [issuecomments]
+  matchConditions:
+    - name: reply-workflow
+      expression: request.userInfo.username == {{ .Values.replyWorkflow.user | squote }}
+  validations:
+    - expression: >-
+        object.spec.issueURL.startsWith({{ printf "%s/" .Values.github | toJson }} +
+        request.userInfo.extra['{{ required "issueWorkflow.repositoryClaim is required" .Values.issueWorkflow.repositoryClaim }}'][0] + '/issues/')
+      message: the issue is not of the repo GitHub signed the job for
+    - expression: object.metadata.name == 'comment-' + string(object.spec.id)
+      message: it is not named for a comment
+    - expression: "!has(object.metadata.finalizers) && !has(object.metadata.ownerReferences)"
+      message: a job does not decide when the comment is deleted
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agentbox-reply-workflow
+spec:
+  policyName: agentbox-reply-workflow
+  validationActions: [Deny]

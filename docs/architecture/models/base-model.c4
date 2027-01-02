@@ -59,8 +59,8 @@ model {
       technology 'Helm'
     }
     session = application 'Session' {
-      description 'One Sandbox per session, a Sysbox pod with its own volume, which clones the workspace repo and runs its dev container in its own Docker; one started for an issue hands it to Claude Code\'s NoVibe plugin.'
-      technology 'Agent Sandbox, Sysbox, Dev Container CLI, Docker, sshd'
+      description 'One Sandbox per session, a Sysbox pod with its own volume, which clones the workspace repo and runs its dev container in its own Docker; one started for an issue has Claude Code\'s NoVibe plugin work on it from the start, with nobody connected.'
+      technology 'Agent Sandbox, Sysbox, Dev Container CLI, Docker, sshd; for an issue, Claude Code in tmux in auto mode, resumed after each question'
     }
     claudeToken = store 'Claude token' {
       description 'The host owner\'s token from claude setup-token, kept as the Kubernetes Secret claude-token on the host.'
@@ -75,7 +75,7 @@ model {
       technology 'Kubernetes Secret, External Secrets Operator'
     }
     issueWorkflow = library 'Issue workflow' {
-      description 'The reusable workflow that a labelled issue starts, called from each repo by a short workflow of its own.'
+      description 'The reusable workflow that a labelled issue or a reply to a question starts, called from each repo by a short workflow of its own.'
       technology 'GitHub Actions, reusable workflow, pinned by release'
     }
     sessionTemplate = store 'Session template' {
@@ -86,12 +86,24 @@ model {
       description 'A GitHub issue the host owner labelled: its link, title and text, and whether its session was started.'
       technology 'Kubernetes custom resource Issue'
     }
+    issueComment = store 'Issue comment' {
+      description 'A reply of the host owner to a question NoVibe asked on an issue: the issue\'s link, the author, the time and the text.'
+      technology 'Kubernetes custom resource IssueComment'
+    }
+    question = store 'Question' {
+      description 'What NoVibe asks the host owner on an issue: the name of its Issue, the questions with their options, and what the controller did with them.'
+      technology 'Kubernetes custom resource Question'
+    }
+    questionHook = library 'Question hook' {
+      description 'The program in a session that starts Claude Code in its conversation, and that Claude Code calls for each question and at the end of each turn.'
+      technology 'Go, Claude Code PreToolUse and Stop hooks'
+    }
     controller = application 'Controller' {
       description 'Does on the host what its issues call for, one per host.'
       technology 'Go, Kubebuilder; OCI image on ghcr.io, built with each CLI release'
     }
     controllerChart = library 'Controller chart' {
-      description 'Helm chart for the controller, its rights, the definitions of its resources, and what the issue workflow may do with them.'
+      description 'Helm chart for the controller, its rights, the definitions of its resources, and what the issue workflow and the sessions may do with them.'
       technology 'Helm'
     }
     issueRunner = application 'Issue runner' {
@@ -124,7 +136,7 @@ model {
     cli -> sessionChart 'installs, lists and uninstalls one release per session' {
       technology 'Helm, over an SSH tunnel to the host\'s Kubernetes API'
     }
-    cli -> session 'lists, waits until set up, and checks for unpushed work before deleting' {
+    cli -> session 'lists, waits until set up, resumes when suspended, and checks for unpushed work before deleting' {
       technology 'kubectl, over the SSH tunnel'
     }
     cli -> session 'attaches the developer\'s terminal to the session\'s tmux, or opens a plain shell' {
@@ -153,7 +165,7 @@ model {
     issueWorkflow -> issue 'creates' {
       technology 'The host\'s Kubernetes API, with the job\'s OpenID Connect token from GitHub, as an identity that may do nothing else'
     }
-    cli -> controllerChart 'installs on a host that takes issues' {
+    cli -> controllerChart 'installs on a host that takes issues, for the developer\'s GitHub account' {
       technology 'Helm, over the SSH tunnel'
     }
     controllerChart -> controller 'runs, pinned by the digest of the CLI\'s release'
@@ -161,12 +173,29 @@ model {
       technology 'Kubernetes watch'
     }
     controller -> sessionTemplate 'reads, and puts the issue in'
-    controller -> session 'starts' {
+    controller -> session 'starts, suspends at a question, and resumes with the reply' {
       technology 'The host\'s Kubernetes API'
     }
     cli -> issue 'deletes, and its session with it' {
       technology 'kubectl, over the SSH tunnel'
     }
+    issueWorkflow -> issueComment 'creates, from a comment on an issue that waits' {
+      technology 'The host\'s Kubernetes API, with the job\'s OpenID Connect token from GitHub, as an identity that may do nothing else'
+    }
+    session -> questionHook 'has Claude Code call'
+    questionHook -> claudeToken 'keeps out of questions'
+    questionHook -> githubToken 'keeps out of questions'
+    questionHook -> question 'creates, when the turn has ended, nothing runs in the background and no terminal is attached' {
+      technology 'The host\'s Kubernetes API, with a token of the session that may do nothing else'
+    }
+    controller -> question 'watches, and records what it did for it in' {
+      technology 'Kubernetes watch'
+    }
+    controller -> issueComment 'watches for the reply to an open question' {
+      technology 'Kubernetes watch'
+    }
+    controller -> githubToken 'reads at each use'
+    sessionImage -> questionHook 'holds'
     session -> feature 'is built with, and gives the co-author that its git commit adds to'
     feature -> githubToken 'has git and the GitHub CLI read at each use'
     sessionChart -> sessionImage 'runs each session pod from, pinned by the digest of the CLI\'s release'
@@ -194,13 +223,16 @@ model {
   agentbox.session -> github 'comments on the issue it was started for on' {
     technology 'GitHub REST API, with the GitHub App token'
   }
+  agentbox.controller -> github 'posts NoVibe\'s questions to the issue, and labels and assigns it while it waits, on' {
+    technology 'GitHub REST API, with the GitHub App token'
+  }
   agentbox.issueRunner -> github 'waits for jobs from' {
     technology 'GitHub Actions, HTTPS long poll, outbound only'
   }
   agentbox.issueWorkflow -> github 'gets the job\'s signed identity from' {
     technology 'OpenID Connect'
   }
-  developer -> github 'labels issues on'
+  developer -> github 'labels issues and answers NoVibe\'s questions on'
   agentbox.feature -> github 'has git\'s credential helper look up the repos the GitHub App is installed on' {
     technology 'GitHub REST API, with the GitHub App token'
   }

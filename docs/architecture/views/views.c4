@@ -62,6 +62,22 @@ views {
     agentbox.session -> github 'comments on issue 12'
   }
 
+  dynamic view answerQuestion {
+    title 'Answer NoVibe\'s question on the issue'
+    agentbox.session -> agentbox.questionHook 'has Claude Code call it with what NoVibe asks'
+    agentbox.questionHook -> agentbox.question 'creates it once Claude Code has ended its turn'
+    agentbox.controller -> agentbox.question 'is told of it by its watch'
+    agentbox.controller -> github 'asks on issue 12, labels it novibe:waiting and assigns it to the developer'
+    agentbox.controller -> agentbox.session 'suspends app-12, and keeps its workspace'
+    developer -> github 'replies on issue 12'
+    agentbox.issueRunner -> github 'takes the job'
+    agentbox.issueRunner -> agentbox.issueWorkflow 'runs it in a new pod'
+    agentbox.issueWorkflow -> agentbox.issueComment 'creates it, once the host\'s Kubernetes API has checked the job\'s token'
+    agentbox.controller -> agentbox.issueComment 'is told of it by its watch'
+    agentbox.controller -> github 'takes the label off'
+    agentbox.controller -> agentbox.session 'resumes app-12, which carries on in the same conversation with the reply'
+  }
+
   deployment view deployment {
     title 'Deployment'
     include devMachine, hetznerCloud, hetznerCloud.server
