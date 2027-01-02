@@ -93,6 +93,10 @@ k3s kubectl get secret github-app -o json | jq --arg installation "$installation
 }' | k3s kubectl apply --server-side --force-conflicts --field-manager=agentbox -f - >/dev/null
 `
 
+// Where internal/controller/issue_controller.go reads the session template.
+const templateName = 'issue-session'
+const templateKey = 'session.json'
+
 // With these, an agentbox up to 0.11 let the issue workflow create sessions.
 const formerRules = ['rolebinding', 'role', 'validatingadmissionpolicybinding', 'validatingadmissionpolicy'].map((kind) => `${kind}/issue-workflow`)
 
@@ -180,7 +184,7 @@ export async function giveRunner(host: string): Promise<void> {
     const install = (release: string, chart: string, namespace: string, values: object) =>
       cluster.run('helm', ['upgrade', '--install', release, `${charts}/${chart}`, '--namespace', namespace, '--wait', '--timeout', '5m', '-f', '-'], JSON.stringify(values))
     const session = sessionTemplate(cluster, sessionValues, github, api)
-    const template = { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'issue-session' }, data: { 'session.json': JSON.stringify(session) } }
+    const template = { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: templateName }, data: { [templateKey]: JSON.stringify(session) } }
     const namespaces = [runnerControllerNamespace, runnerNamespace].map((name) => ({ apiVersion: 'v1', kind: 'Namespace', metadata: { name } }))
     cluster.run('kubectl', ['apply', '--server-side', '--force-conflicts', '--field-manager=agentbox', '-f', '-'], JSON.stringify({ apiVersion: 'v1', kind: 'List', items: [...namespaces, runnerNetwork(cluster), template] }))
     cluster.run('kubectl', ['delete', ...formerRules, '--ignore-not-found'])

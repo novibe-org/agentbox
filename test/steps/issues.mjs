@@ -271,14 +271,14 @@ Then('session {string} opens on {string} with issue {int} given to NoVibe', func
 When('{string} files issue {int} {string} on "acme\\/app" with the label {string}', function (login, number, title, name) {
   const issue = { number, title, body: 'Found by a nightly scan.' }
   label(this, login, name, issue)
-  assert.doesNotMatch(log(this), /Start the session/, 'the job was sent to this host')
+  assert.doesNotMatch(log(this), /Create the issue on the host/, 'the job was sent to this host')
   const { address } = this.github
   const closed = (port) => `! timeout 3 bash -c '</dev/tcp/${address}/${port}' 2>/dev/null`
   const since = `@${Math.floor(Date.now() / 1000)}`
   const probe = `{ ${closed(22)} && ${closed(10250)} && echo 'the host is closed to jobs'; }`
   label(this, login, name, issue, { runsOn: `agentbox-${login}`, probe })
   assert.match(log(this), /the host is closed to jobs/)
-  assert.match(log(this), /Start the session/)
+  assert.match(log(this), /Create the issue on the host/)
   assert.match(log(this), /returned error: 401/)
   assert.notEqual(this.run.status, 0)
   const refusals = spawnSync('sudo', ['journalctl', '-u', 'k3s', '--since', since, '--no-pager'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }).stdout

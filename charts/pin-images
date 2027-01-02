@@ -1,6 +1,7 @@
 #!/bin/sh
-# Has the charts run the images in $SESSION and $CONTROLLER, by digest.
+# Has the charts run the images given in $SESSION and $CONTROLLER, by digest.
 set -eu
 cd "$(dirname "$0")"
-IMAGE=$SESSION perl -pi -e 's|^image: .*|image: $ENV{IMAGE}|' session/values.yaml
-IMAGE=$CONTROLLER perl -pi -e 's|^image: .*|image: $ENV{IMAGE}|' controller/values.yaml
+pin() { IMAGE=$2 perl -pi -e 's|^image: .*|image: $ENV{IMAGE}|' "$1/values.yaml"; }
+[ -z "${SESSION:-}" ] || pin session "$SESSION"
+[ -z "${CONTROLLER:-}" ] || pin controller "$CONTROLLER"

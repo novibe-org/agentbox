@@ -11,8 +11,11 @@ import (
 	agentboxv1alpha1 "github.com/novibe-org/agentbox/api/v1alpha1"
 )
 
-// issueFile is where charts/session/setup.sh finds the issue.
-const issueFile = "issue.md"
+// The session's setup is a ConfigMap, where charts/session/setup.sh finds the issue as a file.
+const (
+	setupKind = "ConfigMap"
+	issueFile = "issue.md"
+)
 
 // What the CLI leaves in the session template for an issue's own values.
 const (
@@ -35,7 +38,7 @@ func sessionObjects(template string, issue *agentboxv1alpha1.Issue) ([]*unstruct
 	objects := make([]*unstructured.Unstructured, 0, len(contents))
 	for _, content := range contents {
 		object := &unstructured.Unstructured{Object: withReplacedStrings(content, issueValues).(map[string]any)}
-		if object.GetKind() == "ConfigMap" {
+		if object.GetKind() == setupKind {
 			text := fmt.Sprintf("# %s\n\n%s\n", issue.Spec.Title, issue.Spec.Body)
 			if err := unstructured.SetNestedField(object.Object, text, "data", issueFile); err != nil {
 				return nil, fmt.Errorf("the session template has a ConfigMap without data: %w", err)

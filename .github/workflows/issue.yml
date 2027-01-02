@@ -14,7 +14,7 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - name: Start the session
+      - name: Create the issue on the host
         shell: bash
         run: |
           identity=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=agentbox:$AGENTBOX_HOST" | jq -er .value)
@@ -29,5 +29,5 @@ jobs:
             metadata: {name: ("\($repository.name[:50])-\($issue.number)" | ascii_downcase | gsub("[^a-z0-9-]"; "-") | sub("^-+"; ""))},
             spec: {url: $issue.html_url, title: $issue.title, body: ($issue.body // "")}
           }' "$GITHUB_EVENT_PATH" > issue.json
-          kubernetes /apis/agentbox.novibe.org/v1alpha1/namespaces/default/issues -o /dev/null --data-binary @issue.json
+          kubernetes /apis/agentbox.novibe.org/v1alpha1/namespaces/default/issues -o answer.json --data-binary @issue.json || { cat answer.json >&2; exit 1; }
           echo "Gave $AGENTBOX_HOST the issue for session $(jq -r .metadata.name issue.json)"

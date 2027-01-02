@@ -25,17 +25,19 @@ jobs:
           tag=v$(jq -r .version package.json)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null || echo "new=true" >> "$GITHUB_OUTPUT"
+      - if: steps.version.outputs.new == 'true'
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          GH_TOKEN: ${{ github.token }}
       - id: session
         if: steps.version.outputs.new == 'true'
         run: |
           image=ghcr.io/novibe-org/agentbox/session
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker build -t "$image:${TAG#v}" images/session
           docker push "$image:${TAG#v}"
           echo "image=$(docker inspect --format '{{index .RepoDigests 0}}' "$image:${TAG#v}")" >> "$GITHUB_OUTPUT"
         env:
           TAG: ${{ steps.version.outputs.tag }}
-          GH_TOKEN: ${{ github.token }}
       - id: controller
         if: steps.version.outputs.new == 'true'
         run: |
