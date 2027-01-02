@@ -63,15 +63,7 @@ if [ -n "$SESSION_CO_AUTHOR" ]; then docker exec -u root "$container" git config
 # NoVibe works on the issue in the tmux session that the developer opens later. Without tmux, or if Claude Code
 # fails, the next terminal starts it.
 if [ -f /agentbox/issue.md ]; then
-  # Without what GitHub does not show the developer who reads the issue and labels it: comments and
-  # characters that cannot be seen.
-  node -e '
-    const issue = require("fs").readFileSync("/agentbox/issue.md", "utf8")
-    process.stdout.write(issue
-      .replace(/<!--[^]*?(-->|$)/g, "")
-      .replace(/^ {0,3}\[[^\]]*\]:\s*<?#>?(\s.*)?$/gm, "")
-      .replace(/[\u200B\u2060-\u2064\u202A-\u202E\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu, ""))
-  ' | docker exec -i -u root "$container" sh -c 'cat > /usr/local/share/agentbox/issue.md'
+  docker exec -i -u root "$container" sh -c 'cat > /usr/local/share/agentbox/issue.md' < /agentbox/issue.md
   docker exec -i -u root "$container" sh -c 'cat > /usr/local/share/agentbox/session && chmod 755 /usr/local/share/agentbox/session' < /usr/local/bin/agentbox-session
   agentbox-session conversation | docker exec -i -u root "$container" sh -c 'cat > /usr/local/share/agentbox/conversation.json && chmod 644 /usr/local/share/agentbox/conversation.json'
   docker exec -i -u root "$container" sh -c 'cat > /etc/profile.d/agentbox-issue.sh' <<'PROFILE'

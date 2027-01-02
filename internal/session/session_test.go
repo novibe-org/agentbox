@@ -15,6 +15,8 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	agentboxv1alpha1 "github.com/novibe-org/agentbox/api/v1alpha1"
 )
 
 const (
@@ -39,7 +41,7 @@ func write(t *testing.T, dir, name, text string) {
 
 func current(t *testing.T, workspaces, setup string) *Conversation {
 	t.Helper()
-	conversation, err := CurrentConversation("app-12", workspaces, setup, "https://10.43.0.1:443")
+	conversation, err := LoadOrCreateConversation("app-12", workspaces, setup, "https://10.43.0.1:443")
 	must(t, err)
 	return conversation
 }
@@ -47,8 +49,8 @@ func current(t *testing.T, workspaces, setup string) *Conversation {
 func TestKeepsOneConversationThroughRestarts(t *testing.T) {
 	workspaces, setup := t.TempDir(), t.TempDir()
 	started := current(t, workspaces, setup)
-	write(t, setup, questionFile, question1)
-	write(t, setup, replyFile, "All orders\n")
+	write(t, setup, QuestionFile, question1)
+	write(t, setup, ReplyFile, "All orders\n")
 	resumed := current(t, workspaces, setup)
 	if started.ID == "" || resumed.ID != started.ID {
 		t.Errorf("the conversation %q became %q", started.ID, resumed.ID)
@@ -63,11 +65,11 @@ func TestTellsClaudeWhatHappenedSince(t *testing.T) {
 		question, reply, transcript string
 		want                        []string
 	}{
-		"a new session":                {want: []string{"--session-id", conversationUUID, workOn}},
-		"a restart while it works":     {transcript: "{}", want: []string{resume, conversationUUID, restarted}},
+		"a new session":                {want: []string{"--session-id", conversationUUID, workOnIssuePrompt}},
+		"a restart while it works":     {transcript: "{}", want: []string{resume, conversationUUID, restartedPrompt}},
 		"an open question":             {question: question1, transcript: "{}", want: []string{resume, conversationUUID}},
 		"a reply":                      {question: question1, reply: all, transcript: "{}", want: []string{resume, conversationUUID, "The developer replied on the issue to your question (question-1):\n\nAll"}},
-		"a restart after that reply":   {question: question1, reply: all, transcript: `{"text": "your question (question-1)"}`, want: []string{resume, conversationUUID, restarted}},
+		"a restart after that reply":   {question: question1, reply: all, transcript: `{"text": "your question (question-1)"}`, want: []string{resume, conversationUUID, restartedPrompt}},
 		"the same reply to a next one": {question: "question-2", reply: all, transcript: `{"text": "your question (question-1)"}`, want: []string{resume, conversationUUID, "The developer replied on the issue to your question (question-2):\n\nAll"}},
 	}
 	for name, test := range cases {
@@ -134,8 +136,8 @@ func TestHandsTheQuestionOverWithoutTokens(t *testing.T) {
 	credentials := t.TempDir()
 	write(t, credentials, "token", "session-token")
 	write(t, credentials, "ca.crt", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: host.Certificate().Raw})))
-	conversation.KubernetesAPI = host.URL
-	must(t, conversation.HandOver(t.Context(), question, credentials))
+	api := HostAPI{Address: host.URL, Credentials: credentials}
+	must(t, api.Create(t.Context(), question))
 	if !strings.HasPrefix(body, "/apis/agentbox.novibe.org/v1alpha1/namespaces/default/questions {") || !strings.Contains(body, `"issue":"app-12"`) {
 		t.Errorf("the host got %s", body)
 	}
@@ -151,5 +153,27 @@ func TestGivesUpWhenTheHostRefuses(t *testing.T) {
 	}
 	if !isHostAway(errors.New("connection refused")) || !isHostAway(apierrors.NewInternalError(errors.New("starting"))) {
 		t.Error("it gives up while the host restarts")
+	}
+}
+
+func TestTrustsTheWorkspaceWithoutEarlierProjects(t *testing.T) {
+	config := t.TempDir()
+	write(t, config, ".claude.json", `{"projects": null}`)
+	must(t, TrustWorkspace(config, "/workspaces/app-12"))
+}
+
+func TestFitsALongQuestionWithoutAnyToken(t *testing.T) {
+	input := &HookInput{}
+	input.ToolInput.Questions = []agentboxv1alpha1.QuestionItem{{
+		Question: "ghs_16C7e42F292c6912E7 and sk-ant-oat01-abc_D-9: " + strings.Repeat("ü", 5000),
+		Options:  []agentboxv1alpha1.QuestionOption{{Label: strings.Repeat("l", 5000), Description: strings.Repeat("d", 5000)}},
+	}}
+	item := (&Conversation{}).Question(input, nil).Spec.Questions[0]
+	if !strings.HasPrefix(item.Question, "[token] and [token]: ü") {
+		t.Errorf("the question starts with %.60q", item.Question)
+	}
+	option := item.Options[0]
+	if len([]rune(item.Question)) != 2048 || len(option.Label) != 200 || len(option.Description) != 1000 {
+		t.Errorf("the question has %d characters, its option %d and %d", len([]rune(item.Question)), len(option.Label), len(option.Description))
 	}
 }

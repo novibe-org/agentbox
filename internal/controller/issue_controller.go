@@ -27,6 +27,7 @@ const (
 	reasonStarted   = "Started"
 	reasonNameTaken = "NameTaken"
 	reasonFailed    = "Failed"
+	reasonDone      = "Done"
 )
 
 var errNameTaken = errors.New("the name belongs to another session")
@@ -54,8 +55,8 @@ func (r *IssueReconciler) Reconcile(ctx context.Context, request ctrl.Request) (
 	return ctrl.Result{}, errors.Join(startErr, r.recordSessionStartedCondition(ctx, issue, startErr))
 }
 
-func isBeingDeleted(issue *agentboxv1alpha1.Issue) bool {
-	return !issue.DeletionTimestamp.IsZero()
+func isBeingDeleted(object client.Object) bool {
+	return !object.GetDeletionTimestamp().IsZero()
 }
 
 func wasSessionStarted(issue *agentboxv1alpha1.Issue) bool {

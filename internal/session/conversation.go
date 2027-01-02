@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	questionFile = "question"
-	replyFile    = "reply.md"
+	QuestionFile = "question"
+	ReplyFile    = "reply.md"
 )
 
 type Conversation struct {
@@ -26,16 +26,16 @@ type Conversation struct {
 	Reply         string `json:"reply"`
 }
 
-func CurrentConversation(session, workspaces, setup, kubernetesAPI string) (*Conversation, error) {
-	id, err := conversationID(filepath.Join(workspaces, "."+session+"-conversation"))
+func LoadOrCreateConversation(session, workspaces, setup, kubernetesAPI string) (*Conversation, error) {
+	id, err := readOrCreateID(filepath.Join(workspaces, "."+session+"-conversation"))
 	if err != nil {
 		return nil, err
 	}
-	question, err := readIfThere(filepath.Join(setup, questionFile))
+	question, err := readIfThere(filepath.Join(setup, QuestionFile))
 	if err != nil {
 		return nil, err
 	}
-	reply, err := readIfThere(filepath.Join(setup, replyFile))
+	reply, err := readIfThere(filepath.Join(setup, ReplyFile))
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +45,7 @@ func CurrentConversation(session, workspaces, setup, kubernetesAPI string) (*Con
 	}, nil
 }
 
-func conversationID(path string) (string, error) {
+func readOrCreateID(path string) (string, error) {
 	id, err := readIfThere(path)
 	if err != nil || id != "" {
 		return id, err

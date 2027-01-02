@@ -9,14 +9,14 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/novibe-org/agentbox/internal/session"
 )
 
 const (
-	questionFile = "question"
-	replyFile    = "reply.md"
-
-	running   = "Running"
-	suspended = "Suspended"
+	modeRunning        = "Running"
+	modeSuspended      = "Suspended"
+	conditionSuspended = "Suspended"
 )
 
 var sandboxGVK = schema.GroupVersionKind{Group: "agents.x-k8s.io", Version: "v1beta1", Kind: sandboxKind}
@@ -35,24 +35,23 @@ func newSandbox() *unstructured.Unstructured {
 
 func (s *suspendableSession) suspendAt(ctx context.Context, question string) error {
 	err := s.updateSetup(ctx, func(data map[string]string) {
-		data[questionFile] = question
-		delete(data, replyFile)
+		data[session.QuestionFile] = question
+		delete(data, session.ReplyFile)
 	})
 	if err != nil {
 		return err
 	}
-	return s.setOperatingMode(ctx, suspended)
+	return s.setOperatingMode(ctx, modeSuspended)
 }
 
-func (s *suspendableSession) resumeWith(ctx context.Context, question, reply string) error {
+func (s *suspendableSession) resumeWith(ctx context.Context, reply string) error {
 	err := s.updateSetup(ctx, func(data map[string]string) {
-		data[questionFile] = question
-		data[replyFile] = reply
+		data[session.ReplyFile] = reply
 	})
 	if err != nil {
 		return err
 	}
-	return s.setOperatingMode(ctx, running)
+	return s.setOperatingMode(ctx, modeRunning)
 }
 
 func (s *suspendableSession) lastQuestion(ctx context.Context) (question string, hasReply bool, err error) {
@@ -60,8 +59,8 @@ func (s *suspendableSession) lastQuestion(ctx context.Context) (question string,
 	if err != nil {
 		return "", false, err
 	}
-	_, hasReply = setup.Data[replyFile]
-	return setup.Data[questionFile], hasReply, nil
+	_, hasReply = setup.Data[session.ReplyFile]
+	return setup.Data[session.QuestionFile], hasReply, nil
 }
 
 func (s *suspendableSession) readSetup(ctx context.Context) (*corev1.ConfigMap, error) {
@@ -96,13 +95,21 @@ func (s *suspendableSession) setOperatingMode(ctx context.Context, mode string) 
 	return nil
 }
 
+func (s *suspendableSession) ensureSuspended(ctx context.Context) (bool, error) {
+	isSuspended, err := s.isSuspended(ctx)
+	if err != nil || isSuspended {
+		return isSuspended, err
+	}
+	return false, s.setOperatingMode(ctx, modeSuspended)
+}
+
 func (s *suspendableSession) isSuspended(ctx context.Context) (bool, error) {
 	sandbox := newSandbox()
 	if err := s.reader.Get(ctx, s.key, sandbox); err != nil {
 		return false, fmt.Errorf("reading the sandbox %s: %w", s.key.Name, err)
 	}
 	mode, _, _ := unstructured.NestedString(sandbox.Object, "spec", "operatingMode")
-	return mode == suspended && hasTrueCondition(sandbox, suspended), nil
+	return mode == modeSuspended && hasTrueCondition(sandbox, conditionSuspended), nil
 }
 
 func hasTrueCondition(object *unstructured.Unstructured, conditionType string) bool {

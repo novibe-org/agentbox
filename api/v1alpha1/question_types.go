@@ -22,14 +22,14 @@ type QuestionSpec struct {
 	// +required
 	// +listType=atomic
 	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:MaxItems=10
+	// +kubebuilder:validation:MaxItems=4
 	Questions []QuestionItem `json:"questions"`
 }
 
 type QuestionItem struct {
 	// +required
 	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=4096
+	// +kubebuilder:validation:MaxLength=2048
 	Question string `json:"question"`
 
 	// +optional
@@ -37,18 +37,18 @@ type QuestionItem struct {
 
 	// +optional
 	// +listType=atomic
-	// +kubebuilder:validation:MaxItems=10
+	// +kubebuilder:validation:MaxItems=4
 	Options []QuestionOption `json:"options,omitempty"`
 }
 
 type QuestionOption struct {
 	// +required
 	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=1024
+	// +kubebuilder:validation:MaxLength=200
 	Label string `json:"label"`
 
 	// +optional
-	// +kubebuilder:validation:MaxLength=4096
+	// +kubebuilder:validation:MaxLength=1000
 	Description string `json:"description,omitempty"`
 }
 

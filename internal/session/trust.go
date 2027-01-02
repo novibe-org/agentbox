@@ -64,7 +64,13 @@ func fields(text json.RawMessage) (map[string]json.RawMessage, error) {
 	if len(text) == 0 {
 		return object, nil
 	}
-	return object, json.Unmarshal(text, &object)
+	if err := json.Unmarshal(text, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		return map[string]json.RawMessage{}, nil
+	}
+	return object, nil
 }
 
 func lockAsClaudeDoes(path string) (unlock func(), err error) {

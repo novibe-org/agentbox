@@ -3,13 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 
 	"github.com/novibe-org/agentbox/internal/session"
@@ -22,7 +20,7 @@ const (
 	credentials      = "/agentbox/kubernetes"
 )
 
-var tokens = []string{"/agentbox/claude-token/token", "/agentbox/github-token/token"}
+var tokenFiles = []string{"/agentbox/claude-token/token", "/agentbox/github-token/token", credentials + "/token"}
 
 func main() {
 	commands := map[string]func() error{"conversation": printConversation, "start": startClaude, "ask": ask}
@@ -38,7 +36,7 @@ func main() {
 
 func printConversation() error {
 	api := "https://" + net.JoinHostPort(os.Getenv("KUBERNETES_SERVICE_HOST"), os.Getenv("KUBERNETES_SERVICE_PORT"))
-	conversation, err := session.CurrentConversation(os.Getenv("SESSION_ID"), "/workspaces", "/agentbox", api)
+	conversation, err := session.LoadOrCreateConversation(os.Getenv("SESSION_ID"), "/workspaces", "/agentbox", api)
 	if err != nil {
 		return err
 	}
@@ -76,14 +74,15 @@ func ask() error {
 	if err != nil {
 		return err
 	}
-	secrets, err := readSecrets()
+	secrets, err := session.ReadSecrets(tokenFiles)
 	if err != nil {
 		return err
 	}
-	if err := conversation.HandOver(context.Background(), conversation.Question(input, secrets), credentials); err != nil {
+	host := session.HostAPI{Address: conversation.KubernetesAPI, Credentials: credentials}
+	if err := host.Create(context.Background(), conversation.Question(input, secrets)); err != nil {
 		return fmt.Errorf("handing the question over: %w", err)
 	}
-	decision, err := session.EndTurn()
+	decision, err := session.DenyDecision()
 	if err != nil {
 		return err
 	}
@@ -97,16 +96,4 @@ func isAttended() bool {
 	}
 	terminals, err := exec.Command("tmux", "list-clients").Output()
 	return err == nil && len(terminals) > 0
-}
-
-func readSecrets() ([]string, error) {
-	var secrets []string
-	for _, path := range tokens {
-		token, err := os.ReadFile(path)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
-		}
-		secrets = append(secrets, strings.TrimSpace(string(token)))
-	}
-	return secrets, nil
 }

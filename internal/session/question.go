@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -21,7 +22,20 @@ import (
 	agentboxv1alpha1 "github.com/novibe-org/agentbox/api/v1alpha1"
 )
 
-const hostNamespace = "default"
+const (
+	hostNamespace = "default"
+
+	requestTimeout = 20 * time.Second
+	maxHandover    = 4 * time.Minute
+
+	maxQuestion    = 2048
+	maxLabel       = 200
+	maxDescription = 1000
+
+	redacted = "[token]"
+)
+
+var knownToken = regexp.MustCompile(`(sk-ant-|gh[pousr]_|github_pat_)[A-Za-z0-9_-]+`)
 
 var untilHostAnswers = wait.Backoff{Duration: time.Second, Factor: 2, Steps: 9, Cap: time.Minute}
 
@@ -33,32 +47,50 @@ type HookInput struct {
 }
 
 func (c *Conversation) Question(input *HookInput, secrets []string) *agentboxv1alpha1.Question {
-	withoutSecrets := secretReplacer(secrets)
 	question := &agentboxv1alpha1.Question{Spec: agentboxv1alpha1.QuestionSpec{Issue: c.Session}}
 	question.Name = fmt.Sprintf("question-%x", sha256.Sum256([]byte(c.ID+input.ToolUseID)))[:40]
 	for _, item := range input.ToolInput.Questions {
-		item.Question = withoutSecrets.Replace(item.Question)
+		item.Question = publicText(item.Question, secrets, maxQuestion)
 		for i := range item.Options {
-			item.Options[i].Label = withoutSecrets.Replace(item.Options[i].Label)
-			item.Options[i].Description = withoutSecrets.Replace(item.Options[i].Description)
+			item.Options[i].Label = publicText(item.Options[i].Label, secrets, maxLabel)
+			item.Options[i].Description = publicText(item.Options[i].Description, secrets, maxDescription)
 		}
 		question.Spec.Questions = append(question.Spec.Questions, item)
 	}
 	return question
 }
 
-func secretReplacer(secrets []string) *strings.Replacer {
-	var pairs []string
+func publicText(text string, secrets []string, maxCharacters int) string {
 	for _, secret := range secrets {
 		if secret != "" {
-			pairs = append(pairs, secret, "[token]")
+			text = strings.ReplaceAll(text, secret, redacted)
 		}
 	}
-	return strings.NewReplacer(pairs...)
+	characters := []rune(knownToken.ReplaceAllString(text, redacted))
+	return string(characters[:min(len(characters), maxCharacters)])
 }
 
-func (c *Conversation) HandOver(ctx context.Context, question *agentboxv1alpha1.Question, credentials string) error {
-	host, err := c.hostClient(credentials)
+func ReadSecrets(paths []string) ([]string, error) {
+	var secrets []string
+	for _, path := range paths {
+		secret, err := readIfThere(path)
+		if err != nil {
+			return nil, err
+		}
+		secrets = append(secrets, secret)
+	}
+	return secrets, nil
+}
+
+type HostAPI struct {
+	Address     string
+	Credentials string
+}
+
+func (a *HostAPI) Create(ctx context.Context, question *agentboxv1alpha1.Question) error {
+	ctx, cancel := context.WithTimeout(ctx, maxHandover)
+	defer cancel()
+	host, err := a.client()
 	if err != nil {
 		return err
 	}
@@ -71,13 +103,13 @@ func (c *Conversation) HandOver(ctx context.Context, question *agentboxv1alpha1.
 	})
 }
 
-func (c *Conversation) hostClient(credentials string) (*rest.RESTClient, error) {
+func (a *HostAPI) client() (*rest.RESTClient, error) {
 	scheme := runtime.NewScheme()
 	if err := agentboxv1alpha1.AddToScheme(scheme); err != nil {
 		return nil, err
 	}
-	config := &rest.Config{Host: c.KubernetesAPI, APIPath: "/apis", BearerTokenFile: filepath.Join(credentials, "token"), Timeout: time.Minute}
-	config.CAFile = filepath.Join(credentials, "ca.crt")
+	config := &rest.Config{Host: a.Address, APIPath: "/apis", BearerTokenFile: filepath.Join(a.Credentials, "token"), Timeout: requestTimeout}
+	config.CAFile = filepath.Join(a.Credentials, "ca.crt")
 	config.GroupVersion = &agentboxv1alpha1.GroupVersion
 	config.NegotiatedSerializer = serializer.NewCodecFactory(scheme).WithoutConversion()
 	return rest.RESTClientFor(config)
@@ -92,7 +124,7 @@ func isHostAway(err error) bool {
 	return code == http.StatusTooManyRequests || code >= http.StatusInternalServerError
 }
 
-func EndTurn() ([]byte, error) {
+func DenyDecision() ([]byte, error) {
 	return json.Marshal(map[string]any{"hookSpecificOutput": map[string]any{
 		"hookEventName":      "PreToolUse",
 		"permissionDecision": "deny",

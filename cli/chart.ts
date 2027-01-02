@@ -7,7 +7,7 @@ import sessionSetup from '../charts/session/setup.sh' with { type: 'text' }
 import sessionManifest from '../charts/session/templates/session.yaml' with { type: 'text' }
 import sessionDefaults from '../charts/session/values.yaml' with { type: 'text' }
 import controllerChartFile from '../charts/controller/Chart.yaml' with { type: 'text' }
-import commentDefinition from '../charts/controller/templates/agentbox.novibe.org_issuecomments.yaml' with { type: 'text' }
+import issueCommentDefinition from '../charts/controller/templates/agentbox.novibe.org_issuecomments.yaml' with { type: 'text' }
 import questionDefinition from '../charts/controller/templates/agentbox.novibe.org_questions.yaml' with { type: 'text' }
 import issueDefinition from '../charts/controller/templates/agentbox.novibe.org_issues.yaml' with { type: 'text' }
 import controllerTemplate from '../charts/controller/templates/controller.yaml' with { type: 'text' }
@@ -60,7 +60,7 @@ const controllerChart = {
   'values.yaml': controllerDefaults,
   'templates/issues.yaml': issueDefinition,
   'templates/questions.yaml': questionDefinition,
-  'templates/issuecomments.yaml': commentDefinition,
+  'templates/issuecomments.yaml': issueCommentDefinition,
   'templates/controller.yaml': controllerTemplate,
   'templates/role.yaml': controllerRole,
   'templates/issue-workflow.yaml': issueWorkflowRules,

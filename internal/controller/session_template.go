@@ -24,18 +24,18 @@ const (
 	numberPlaceholder     = "agentbox-issue-number"
 )
 
-type session struct {
+type sessionObjects struct {
 	setup, sandbox *unstructured.Unstructured
 }
 
-func sessionFor(issue *agentboxv1alpha1.Issue, template string) (session, error) {
+func sessionFor(issue *agentboxv1alpha1.Issue, template string) (sessionObjects, error) {
 	repository, number, err := repositoryAndNumber(issue.Spec.URL)
 	if err != nil {
-		return session{}, err
+		return sessionObjects{}, err
 	}
 	var contents []map[string]any
 	if err := json.Unmarshal([]byte(template), &contents); err != nil {
-		return session{}, fmt.Errorf("the session template is no list of objects: %w", err)
+		return sessionObjects{}, fmt.Errorf("the session template is no list of objects: %w", err)
 	}
 	issueValues := strings.NewReplacer(sessionPlaceholder, issue.Name, repositoryPlaceholder, repository, numberPlaceholder, number)
 	objects := map[string]*unstructured.Unstructured{}
@@ -43,15 +43,15 @@ func sessionFor(issue *agentboxv1alpha1.Issue, template string) (session, error)
 		object := &unstructured.Unstructured{Object: withReplacedStrings(content, issueValues).(map[string]any)}
 		objects[object.GetKind()] = object
 	}
-	filled := session{setup: objects[setupKind], sandbox: objects[sandboxKind]}
+	filled := sessionObjects{setup: objects[setupKind], sandbox: objects[sandboxKind]}
 	if filled.setup == nil || filled.sandbox == nil {
-		return session{}, fmt.Errorf("the session template needs a %s and a %s", setupKind, sandboxKind)
+		return sessionObjects{}, fmt.Errorf("the session template needs a %s and a %s", setupKind, sandboxKind)
 	}
 	return filled, addIssueText(filled.setup, issue)
 }
 
 func addIssueText(setup *unstructured.Unstructured, issue *agentboxv1alpha1.Issue) error {
-	text := fmt.Sprintf("# %s\n\n%s\n", issue.Spec.Title, issue.Spec.Body)
+	text := fmt.Sprintf("# %s\n\n%s\n", visibleText(issue.Spec.Title), visibleText(issue.Spec.Body))
 	if err := unstructured.SetNestedField(setup.Object, text, "data", issueFile); err != nil {
 		return fmt.Errorf("the setup in the session template has no data: %w", err)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -39,20 +40,58 @@ func (r *QuestionReconciler) Reconcile(ctx context.Context, request ctrl.Request
 	if err := r.Get(ctx, request.NamespacedName, question); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	if !question.DeletionTimestamp.IsZero() || hasCondition(question, agentboxv1alpha1.ConditionAnswered) {
+	if isBeingDeleted(question) {
 		return ctrl.Result{}, nil
 	}
 	issue := &agentboxv1alpha1.Issue{}
 	if err := r.Get(ctx, types.NamespacedName{Namespace: question.Namespace, Name: question.Spec.Issue}, issue); err != nil {
 		return ctrl.Result{}, fmt.Errorf("finding the issue of the question: %w", err)
 	}
-	if err := r.deleteWithIssue(ctx, issue, question); err != nil {
+	comments, err := r.commentsOn(ctx, issue)
+	if err != nil {
 		return ctrl.Result{}, err
 	}
-	return ctrl.Result{}, r.carryOn(ctx, issue, question)
+	if err := r.setOwner(ctx, issue, question, comments); err != nil {
+		return ctrl.Result{}, err
+	}
+	if hasCondition(question, agentboxv1alpha1.ConditionAnswered) {
+		return ctrl.Result{}, nil
+	}
+	return ctrl.Result{}, r.advance(ctx, issue, question, comments)
 }
 
-func (r *QuestionReconciler) carryOn(ctx context.Context, issue *agentboxv1alpha1.Issue, question *agentboxv1alpha1.Question) error {
+func (r *QuestionReconciler) commentsOn(ctx context.Context, issue *agentboxv1alpha1.Issue) ([]agentboxv1alpha1.IssueComment, error) {
+	comments := &agentboxv1alpha1.IssueCommentList{}
+	if err := r.List(ctx, comments, client.InNamespace(issue.Namespace)); err != nil {
+		return nil, fmt.Errorf("listing the comments: %w", err)
+	}
+	return slices.DeleteFunc(comments.Items, func(comment agentboxv1alpha1.IssueComment) bool {
+		return comment.Spec.IssueURL != issue.Spec.URL
+	}), nil
+}
+
+func (r *QuestionReconciler) setOwner(ctx context.Context, issue *agentboxv1alpha1.Issue, question *agentboxv1alpha1.Question, comments []agentboxv1alpha1.IssueComment) error {
+	owned := make([]client.Object, 0, 1+len(comments))
+	owned = append(owned, question)
+	for i := range comments {
+		owned = append(owned, &comments[i])
+	}
+	for _, object := range owned {
+		if metav1.IsControlledBy(object, issue) {
+			continue
+		}
+		unowned := client.MergeFrom(object.DeepCopyObject().(client.Object))
+		if err := ctrl.SetControllerReference(issue, object, r.Scheme()); err != nil {
+			return err
+		}
+		if err := r.Patch(ctx, object, unowned); err != nil {
+			return fmt.Errorf("having the issue own %s: %w", object.GetName(), err)
+		}
+	}
+	return nil
+}
+
+func (r *QuestionReconciler) advance(ctx context.Context, issue *agentboxv1alpha1.Issue, question *agentboxv1alpha1.Question, comments []agentboxv1alpha1.IssueComment) error {
 	gitHub, err := r.gitHubIssue(ctx, issue)
 	if err != nil {
 		return err
@@ -64,16 +103,13 @@ func (r *QuestionReconciler) carryOn(ctx context.Context, issue *agentboxv1alpha
 		}
 	}
 	if !hasCondition(question, agentboxv1alpha1.ConditionSessionSuspended) {
-		if err := session.suspendAt(ctx, question.Name); err != nil {
-			return err
-		}
-		if err := r.record(ctx, question, agentboxv1alpha1.ConditionSessionSuspended); err != nil {
+		if err := r.suspend(ctx, session, question); err != nil {
 			return err
 		}
 	}
-	reply, err := r.firstReply(ctx, issue, question)
-	if err != nil || reply == nil {
-		return err
+	reply := r.firstReply(comments, question.Status.PostedAt)
+	if reply == "" {
+		return nil
 	}
 	return r.answer(ctx, gitHub, session, question, reply)
 }
@@ -91,47 +127,48 @@ func (r *QuestionReconciler) post(ctx context.Context, gitHub *gitHubIssue, ques
 	})
 }
 
-func (r *QuestionReconciler) answer(ctx context.Context, gitHub *gitHubIssue, session *suspendableSession, question *agentboxv1alpha1.Question, reply *agentboxv1alpha1.IssueComment) error {
+func (r *QuestionReconciler) suspend(ctx context.Context, session *suspendableSession, question *agentboxv1alpha1.Question) error {
+	if err := session.suspendAt(ctx, question.Name); err != nil {
+		return err
+	}
+	return r.record(ctx, question, agentboxv1alpha1.ConditionSessionSuspended)
+}
+
+func (r *QuestionReconciler) firstReply(comments []agentboxv1alpha1.IssueComment, postedAt *metav1.Time) string {
+	slices.SortFunc(comments, func(a, b agentboxv1alpha1.IssueComment) int {
+		return a.Spec.CreatedAt.Compare(b.Spec.CreatedAt.Time)
+	})
+	for _, comment := range comments {
+		isOwners := strings.EqualFold(comment.Spec.Author, r.HostOwner)
+		if text := strings.TrimSpace(visibleText(comment.Spec.Body)); text != "" && isOwners && !comment.Spec.CreatedAt.Time.Before(postedAt.Time) {
+			return text
+		}
+	}
+	return ""
+}
+
+func (r *QuestionReconciler) answer(ctx context.Context, gitHub *gitHubIssue, session *suspendableSession, question *agentboxv1alpha1.Question, reply string) error {
 	lastQuestion, hasReply, err := session.lastQuestion(ctx)
 	if err != nil {
 		return err
 	}
-	if lastQuestion != question.Name {
+	isSuperseded := lastQuestion != question.Name
+	if isSuperseded {
 		return r.record(ctx, question, agentboxv1alpha1.ConditionAnswered)
 	}
 	if !hasReply {
-		isSuspended, err := session.isSuspended(ctx)
-		if err != nil {
+		isSuspended, err := session.ensureSuspended(ctx)
+		if err != nil || !isSuspended {
 			return err
-		}
-		if !isSuspended {
-			return session.setOperatingMode(ctx, suspended)
 		}
 		if err := gitHub.unmarkWaiting(ctx); err != nil {
 			return fmt.Errorf("taking the label off: %w", err)
 		}
 	}
-	if err := session.resumeWith(ctx, question.Name, reply.Spec.Body); err != nil {
+	if err := session.resumeWith(ctx, reply); err != nil {
 		return err
 	}
 	return r.record(ctx, question, agentboxv1alpha1.ConditionAnswered)
-}
-
-func (r *QuestionReconciler) firstReply(ctx context.Context, issue *agentboxv1alpha1.Issue, question *agentboxv1alpha1.Question) (*agentboxv1alpha1.IssueComment, error) {
-	comments := &agentboxv1alpha1.IssueCommentList{}
-	if err := r.List(ctx, comments, client.InNamespace(issue.Namespace)); err != nil {
-		return nil, fmt.Errorf("listing the replies: %w", err)
-	}
-	replies := slices.DeleteFunc(comments.Items, func(comment agentboxv1alpha1.IssueComment) bool {
-		return comment.Spec.IssueURL != issue.Spec.URL || comment.Spec.CreatedAt.Time.Before(question.Status.PostedAt.Time)
-	})
-	if len(replies) == 0 {
-		return nil, nil
-	}
-	first := slices.MinFunc(replies, func(a, b agentboxv1alpha1.IssueComment) int {
-		return a.Spec.CreatedAt.Compare(b.Spec.CreatedAt.Time)
-	})
-	return &first, r.deleteWithIssue(ctx, issue, &first)
 }
 
 func (r *QuestionReconciler) gitHubIssue(ctx context.Context, issue *agentboxv1alpha1.Issue) (*gitHubIssue, error) {
@@ -140,17 +177,6 @@ func (r *QuestionReconciler) gitHubIssue(ctx context.Context, issue *agentboxv1a
 		return nil, fmt.Errorf("reading the GitHub token: %w", err)
 	}
 	return newGitHubIssue(r.GitHubAPI, string(secret.Data[gitHubTokenKey]), issue.Spec.URL)
-}
-
-func (r *QuestionReconciler) deleteWithIssue(ctx context.Context, issue *agentboxv1alpha1.Issue, object client.Object) error {
-	if metav1.IsControlledBy(object, issue) {
-		return nil
-	}
-	unowned := client.MergeFrom(object.DeepCopyObject().(client.Object))
-	if err := ctrl.SetControllerReference(issue, object, r.Scheme()); err != nil {
-		return err
-	}
-	return r.Patch(ctx, object, unowned)
 }
 
 func hasCondition(question *agentboxv1alpha1.Question, condition string) bool {
@@ -165,7 +191,7 @@ func (r *QuestionReconciler) recordWith(ctx context.Context, question *agentboxv
 	patchUnlessReplaced := client.MergeFromWithOptions(question.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	change(&question.Status)
 	meta.SetStatusCondition(&question.Status.Conditions, metav1.Condition{
-		Type: condition, Status: metav1.ConditionTrue, Reason: "Done", LastTransitionTime: metav1.NewTime(time.Now()),
+		Type: condition, Status: metav1.ConditionTrue, Reason: reasonDone, LastTransitionTime: metav1.NewTime(time.Now()),
 	})
 	return r.Status().Patch(ctx, question, patchUnlessReplaced)
 }
@@ -174,29 +200,29 @@ func (r *QuestionReconciler) SetupWithManager(manager ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(manager).
 		For(&agentboxv1alpha1.Question{}).
 		Watches(&agentboxv1alpha1.IssueComment{}, handler.EnqueueRequestsFromMapFunc(r.allQuestions)).
-		Watches(newSandbox(), handler.EnqueueRequestsFromMapFunc(r.questionsOfSession)).
+		Watches(newSandbox(), handler.EnqueueRequestsFromMapFunc(r.openQuestionsOfSession)).
 		Complete(r)
 }
 
-func (r *QuestionReconciler) allQuestions(ctx context.Context, object client.Object) []ctrl.Request {
-	return r.openQuestions(ctx, object.GetNamespace(), func(agentboxv1alpha1.Question) bool { return true })
+func (r *QuestionReconciler) allQuestions(ctx context.Context, comment client.Object) []ctrl.Request {
+	return r.questionsWhere(ctx, comment.GetNamespace(), func(agentboxv1alpha1.Question) bool { return true })
 }
 
-func (r *QuestionReconciler) questionsOfSession(ctx context.Context, sandbox client.Object) []ctrl.Request {
-	return r.openQuestions(ctx, sandbox.GetNamespace(), func(question agentboxv1alpha1.Question) bool {
-		return question.Spec.Issue == sandbox.GetName()
+func (r *QuestionReconciler) openQuestionsOfSession(ctx context.Context, sandbox client.Object) []ctrl.Request {
+	return r.questionsWhere(ctx, sandbox.GetNamespace(), func(question agentboxv1alpha1.Question) bool {
+		return question.Spec.Issue == sandbox.GetName() && !hasCondition(&question, agentboxv1alpha1.ConditionAnswered)
 	})
 }
 
-func (r *QuestionReconciler) openQuestions(ctx context.Context, namespace string, matches func(agentboxv1alpha1.Question) bool) []ctrl.Request {
+func (r *QuestionReconciler) questionsWhere(ctx context.Context, namespace string, matches func(agentboxv1alpha1.Question) bool) []ctrl.Request {
 	questions := &agentboxv1alpha1.QuestionList{}
 	if err := r.List(ctx, questions, client.InNamespace(namespace)); err != nil {
-		ctrl.LoggerFrom(ctx).Error(err, "listing the open questions")
+		ctrl.LoggerFrom(ctx).Error(err, "listing the questions")
 		return nil
 	}
 	var requests []ctrl.Request
 	for _, question := range questions.Items {
-		if !hasCondition(&question, agentboxv1alpha1.ConditionAnswered) && matches(question) {
+		if matches(question) {
 			requests = append(requests, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(&question)})
 		}
 	}

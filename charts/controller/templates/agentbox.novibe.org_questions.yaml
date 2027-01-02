@@ -64,26 +64,26 @@ spec:
                       items:
                         properties:
                           description:
-                            maxLength: 4096
+                            maxLength: 1000
                             type: string
                           label:
-                            maxLength: 1024
+                            maxLength: 200
                             minLength: 1
                             type: string
                         required:
                         - label
                         type: object
-                      maxItems: 10
+                      maxItems: 4
                       type: array
                       x-kubernetes-list-type: atomic
                     question:
-                      maxLength: 4096
+                      maxLength: 2048
                       minLength: 1
                       type: string
                   required:
                   - question
                   type: object
-                maxItems: 10
+                maxItems: 4
                 minItems: 1
                 type: array
                 x-kubernetes-list-type: atomic
