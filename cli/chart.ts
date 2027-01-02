@@ -114,6 +114,8 @@ export async function awaitSetup(cluster: Cluster, id: string): Promise<SetUp> {
   let failingSince: number | undefined
   for (;;) {
     await sleep(setupCheckMs)
+    // NoVibe can ask before its session is opened, which suspends it.
+    if (resumeSession(cluster, id)) continue
     const pod = cluster.attempt('kubectl', ['get', 'pod', id, '-o', 'jsonpath={.status.containerStatuses[0]}'])
     const container = pod.status === 0 && pod.stdout ? (JSON.parse(pod.stdout) as ContainerStatus) : undefined
     if (container?.ready) return { outcome: 'ready' }
@@ -152,11 +154,16 @@ function suspendedSessions(cluster: Cluster): string[] {
 const setOperatingMode = (cluster: Cluster, id: string, operatingMode: 'Running' | 'Suspended') =>
   cluster.run('kubectl', ['patch', `sandbox/${id}`, '--type=merge', '-p', JSON.stringify({ spec: { operatingMode } })])
 
-export async function resumeSession(cluster: Cluster, id: string): Promise<boolean> {
+function resumeSession(cluster: Cluster, id: string): boolean {
   if (!suspendedSessions(cluster).includes(id)) return false
   console.log(`Resuming ${id}, which waits for a reply`)
   cluster.run('kubectl', ['wait', `pod/${id}`, '--for=delete', '--timeout=2m'])
   setOperatingMode(cluster, id, 'Running')
+  return true
+}
+
+export async function resumeUntilReady(cluster: Cluster, id: string): Promise<boolean> {
+  if (!resumeSession(cluster, id)) return false
   const setUp = await awaitSetup(cluster, id)
   if (setUp.outcome !== 'ready') fail(`Session ${id} was not resumed: ${setUp.outcome}\n${setUp.reason}`)
   return true
@@ -231,7 +238,7 @@ function deleteSessionWithoutOwner(cluster: Cluster, id: string): void {
 }
 
 export async function removeSessionFrom(cluster: Cluster, id: string): Promise<Removed> {
-  const wasSuspended = await resumeSession(cluster, id)
+  const wasSuspended = await resumeUntilReady(cluster, id)
   const hasRelease = foundOrFail(`the release ${id}`, cluster.attempt('helm', ['status', id]))
   const hasIssue = resourceExists(cluster, issueResource(id))
   const running = hasPod(cluster, id)

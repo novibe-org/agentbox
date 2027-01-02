@@ -53,7 +53,11 @@ type QuestionOption struct {
 }
 
 type QuestionStatus struct {
-	// postedAt is when the question appeared on the issue. Later replies answer it.
+	// commentID is GitHub's number of the comment that asks the question. A later comment answers it.
+	// +optional
+	CommentID int64 `json:"commentID,omitempty"`
+
+	// postedAt is when the question appeared on the issue.
 	// +optional
 	PostedAt *metav1.Time `json:"postedAt,omitempty"`
 

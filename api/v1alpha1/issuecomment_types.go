@@ -12,6 +12,11 @@ type IssueCommentSpec struct {
 	// +kubebuilder:validation:MaxLength=512
 	IssueURL string `json:"issueURL"`
 
+	// id is GitHub's number of the comment. A later comment has a higher one.
+	// +required
+	// +kubebuilder:validation:Minimum=1
+	ID int64 `json:"id"`
+
 	// +required
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=256

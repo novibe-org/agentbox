@@ -96,6 +96,11 @@ spec:
               rule: self == oldSelf
           status:
             properties:
+              commentID:
+                description: commentID is GitHub's number of the comment that asks
+                  the question. A later comment answers it.
+                format: int64
+                type: integer
               conditions:
                 items:
                   description: Condition contains details for one aspect of the current
@@ -157,7 +162,6 @@ spec:
                 x-kubernetes-list-type: map
               postedAt:
                 description: postedAt is when the question appeared on the issue.
-                  Later replies answer it.
                 format: date-time
                 type: string
             type: object

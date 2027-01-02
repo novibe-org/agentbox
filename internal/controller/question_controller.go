@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -107,7 +108,7 @@ func (r *QuestionReconciler) advance(ctx context.Context, issue *agentboxv1alpha
 			return err
 		}
 	}
-	reply := r.firstReply(comments, question.Status.PostedAt)
+	reply := r.firstReplyAfter(question.Status.CommentID, comments)
 	if reply == "" {
 		return nil
 	}
@@ -118,12 +119,13 @@ func (r *QuestionReconciler) post(ctx context.Context, gitHub *gitHubIssue, ques
 	if err := gitHub.markWaitingFor(ctx, r.HostOwner); err != nil {
 		return err
 	}
-	postedAt, err := gitHub.postOnce(ctx, question, r.HostOwner)
+	comment, err := gitHub.postOnce(ctx, question, r.HostOwner)
 	if err != nil {
 		return err
 	}
 	return r.recordWith(ctx, question, agentboxv1alpha1.ConditionPosted, func(status *agentboxv1alpha1.QuestionStatus) {
-		status.PostedAt = &metav1.Time{Time: postedAt}
+		status.CommentID = comment.GetID()
+		status.PostedAt = &metav1.Time{Time: comment.GetCreatedAt().Time}
 	})
 }
 
@@ -134,13 +136,13 @@ func (r *QuestionReconciler) suspend(ctx context.Context, session *suspendableSe
 	return r.record(ctx, question, agentboxv1alpha1.ConditionSessionSuspended)
 }
 
-func (r *QuestionReconciler) firstReply(comments []agentboxv1alpha1.IssueComment, postedAt *metav1.Time) string {
+func (r *QuestionReconciler) firstReplyAfter(questionID int64, comments []agentboxv1alpha1.IssueComment) string {
 	slices.SortFunc(comments, func(a, b agentboxv1alpha1.IssueComment) int {
-		return a.Spec.CreatedAt.Compare(b.Spec.CreatedAt.Time)
+		return cmp.Compare(a.Spec.ID, b.Spec.ID)
 	})
 	for _, comment := range comments {
-		isOwners := strings.EqualFold(comment.Spec.Author, r.HostOwner)
-		if text := strings.TrimSpace(visibleText(comment.Spec.Body)); text != "" && isOwners && !comment.Spec.CreatedAt.Time.Before(postedAt.Time) {
+		isReply := comment.Spec.ID > questionID && strings.EqualFold(comment.Spec.Author, r.HostOwner)
+		if text := strings.TrimSpace(visibleText(comment.Spec.Body)); isReply && text != "" {
 			return text
 		}
 	}

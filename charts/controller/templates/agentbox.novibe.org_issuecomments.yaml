@@ -62,6 +62,12 @@ spec:
               createdAt:
                 format: date-time
                 type: string
+              id:
+                description: id is GitHub's number of the comment. A later comment
+                  has a higher one.
+                format: int64
+                minimum: 1
+                type: integer
               issueURL:
                 description: issueURL links the issue, as https://github.com/acme/app/issues/12.
                 maxLength: 512
@@ -70,6 +76,7 @@ spec:
             - author
             - body
             - createdAt
+            - id
             - issueURL
             type: object
             x-kubernetes-validations:

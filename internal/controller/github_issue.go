@@ -64,21 +64,21 @@ func (i *gitHubIssue) unmarkWaiting(ctx context.Context) error {
 	return err
 }
 
-func (i *gitHubIssue) postOnce(ctx context.Context, question *agentboxv1alpha1.Question, login string) (time.Time, error) {
+func (i *gitHubIssue) postOnce(ctx context.Context, question *agentboxv1alpha1.Question, login string) (*github.IssueComment, error) {
 	posted, err := i.findPosted(ctx, question)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("reading the issue's comments: %w", err)
+		return nil, fmt.Errorf("reading the issue's comments: %w", err)
 	}
 	if posted == nil {
 		text := questionComment(question, login)
 		if posted, _, err = i.client.Issues.CreateComment(ctx, i.owner, i.repository, i.number, &github.IssueComment{Body: &text}); err != nil {
-			return time.Time{}, fmt.Errorf("posting the question: %w", err)
+			return nil, fmt.Errorf("posting the question: %w", err)
 		}
 	}
-	if posted.CreatedAt == nil {
-		return time.Time{}, errors.New("GitHub does not say when the question was posted")
+	if posted.ID == nil || posted.CreatedAt == nil {
+		return nil, errors.New("GitHub does not say which comment asks the question")
 	}
-	return posted.CreatedAt.Time, nil
+	return posted, nil
 }
 
 func (i *gitHubIssue) findPosted(ctx context.Context, question *agentboxv1alpha1.Question) (*github.IssueComment, error) {

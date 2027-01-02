@@ -453,7 +453,7 @@ Then('issue {int} still has the label {string}', async function (number, name) {
     apiVersion: 'agentbox.novibe.org/v1alpha1',
     kind: 'IssueComment',
     metadata: { name: `comment-${this.reply.comment.id}`, ...metadata },
-    spec: { issueURL: this.reply.issue.html_url, author: developer.login, createdAt: new Date().toISOString(), body: 'Only my own orders', ...spec },
+    spec: { issueURL: this.reply.issue.html_url, id: this.reply.comment.id, author: developer.login, createdAt: new Date().toISOString(), body: 'Only my own orders', ...spec },
   })
   const owner = claims(developer.login, 'issue_comment')
   assert.equal(create(this, claims(colleague.login, 'issue_comment'), issueComments, reply()).code, 401)

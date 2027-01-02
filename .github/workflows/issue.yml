@@ -40,7 +40,7 @@ jobs:
             apiVersion: "agentbox.novibe.org/v1alpha1",
             kind: "IssueComment",
             metadata: {name: "comment-\($comment.id)"},
-            spec: {issueURL: $issue.html_url, author: $comment.user.login, createdAt: $comment.created_at, body: $comment.body}
+            spec: {issueURL: $issue.html_url, id: $comment.id, author: $comment.user.login, createdAt: $comment.created_at, body: $comment.body}
           }' "$GITHUB_EVENT_PATH" > resource.json
       - name: Create it on the host
         shell: bash
