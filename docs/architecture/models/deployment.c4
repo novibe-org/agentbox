@@ -11,6 +11,7 @@ deployment {
       instanceOf agentbox.session
       instanceOf agentbox.issueRunner
       instanceOf agentbox.sessionTemplate
+      instanceOf agentbox.issueComment
       instanceOf agentbox.claudeToken
       instanceOf agentbox.githubAppKey
       instanceOf agentbox.githubToken

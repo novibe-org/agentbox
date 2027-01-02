@@ -56,7 +56,7 @@ model {
     }
     session = application 'Session' {
       description 'One Sandbox per session, a Sysbox pod with its own volume, which clones the workspace repo and runs its dev container in its own Docker; one started for an issue has Claude Code\'s NoVibe plugin work on it from the start, with nobody connected.'
-      technology 'Agent Sandbox, Sysbox, Dev Container CLI, Docker, sshd; for an issue, Claude Code in tmux in auto mode, with a PreToolUse hook on its questions'
+      technology 'Agent Sandbox, Sysbox, Dev Container CLI, Docker, sshd; for an issue, Claude Code in tmux in auto mode, with a PreToolUse and a Stop hook for its questions'
     }
     claudeToken = store 'Claude token' {
       description 'The host owner\'s token from claude setup-token, kept as the Kubernetes Secret claude-token on the host.'
@@ -77,6 +77,10 @@ model {
     sessionTemplate = store 'Session template' {
       description 'A session of the host as the session chart renders it, without the issue it is for.'
       technology 'Kubernetes ConfigMap issue-session'
+    }
+    issueComment = store 'Issue comment' {
+      description 'A reply of the host owner to a question NoVibe asked on an issue: the issue\'s link, the author, the time and the text.'
+      technology 'Kubernetes custom resource IssueComment'
     }
     issueRunner = application 'Issue runner' {
       description 'The host\'s self-hosted GitHub Actions runner for the organization, a pod per job, holding neither the Claude token nor any right on the host.'
@@ -133,10 +137,19 @@ model {
     }
     issueRunner -> githubAppKey 'has its controller, not its job pods, register it with GitHub with, from a copy the host keeps beside the runners'
     issueRunner -> issueWorkflow 'runs'
-    cli -> sessionTemplate 'renders the session chart into, with the developer\'s public key and co-author'
+    cli -> sessionTemplate 'renders the session chart into, with the developer\'s public key, co-author and GitHub account'
     issueWorkflow -> sessionTemplate 'reads, and puts the issue in'
     issueWorkflow -> session 'starts' {
       technology 'The host\'s Kubernetes API, with the job\'s OpenID Connect token from GitHub'
+    }
+    cli -> issueComment 'installs the definition of, and deletes together with its session' {
+      technology 'kubectl, over the SSH tunnel'
+    }
+    issueWorkflow -> issueComment 'creates, from a comment on an issue that waits' {
+      technology 'The host\'s Kubernetes API, with the job\'s OpenID Connect token from GitHub, as an identity that may do nothing else'
+    }
+    session -> issueComment 'watches for the replies to its question' {
+      technology 'Kubernetes list and watch, with a ServiceAccount that may do nothing else'
     }
     session -> feature 'is built with, and gives the co-author that its git commit adds to'
     feature -> githubToken 'has git and the GitHub CLI read at each use'
@@ -165,7 +178,7 @@ model {
   agentbox.session -> github 'comments on the issue it was started for on' {
     technology 'GitHub REST API, with the GitHub App token'
   }
-  agentbox.session -> github 'posts NoVibe\'s questions to the issue, and labels it while it waits, on' {
+  agentbox.session -> github 'posts NoVibe\'s questions to the issue, labels and assigns it while it waits, and reads its comments once after a restart, on' {
     technology 'GitHub REST API, with the GitHub App token'
   }
   agentbox.issueRunner -> github 'waits for jobs from' {

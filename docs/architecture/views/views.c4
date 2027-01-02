@@ -51,15 +51,24 @@ views {
   }
 
   dynamic view startSessionFromIssue {
-    title 'Start a session from a labelled issue, and answer its questions there'
+    title 'Start a session from a labelled issue'
     developer -> github 'puts the label novibe on issue 12 of acme/app'
     agentbox.issueRunner -> github 'takes the job'
     agentbox.issueRunner -> agentbox.issueWorkflow 'runs it in a new pod'
     agentbox.issueWorkflow -> github 'gets a token signed for this job: the workflow, the event and who caused it'
     agentbox.issueWorkflow -> agentbox.session 'starts app-12, once the host\'s Kubernetes API has checked the token'
     agentbox.session -> github 'comments on issue 12'
-    agentbox.session -> github 'asks on issue 12 what only the developer can decide, and waits'
+  }
+
+  dynamic view answerQuestion {
+    title 'Answer NoVibe\'s question on the issue'
+    agentbox.session -> github 'asks on issue 12, labels it novibe:waiting and assigns it to the developer'
     developer -> github 'replies on issue 12'
+    agentbox.issueRunner -> github 'takes the job'
+    agentbox.issueRunner -> agentbox.issueWorkflow 'runs it in a new pod'
+    agentbox.issueWorkflow -> agentbox.issueComment 'creates it, once the host\'s Kubernetes API has checked the job\'s token'
+    agentbox.session -> agentbox.issueComment 'is told of it by its watch, and carries on in the same conversation'
+    agentbox.session -> github 'takes the label off'
   }
 
   deployment view deployment {

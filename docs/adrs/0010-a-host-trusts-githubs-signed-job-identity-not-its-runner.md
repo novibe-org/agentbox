@@ -30,7 +30,9 @@ Chosen option: "A runner without rights, and a Kubernetes API that checks GitHub
 
 The Actions Runner Controller runs each job in a new pod that holds no credential of the host, and that a NetworkPolicy keeps from the sessions, the host and the tailnet, apart from the Kubernetes API. The API accepts a job's token only when GitHub signed it for this host (`aud`), and its claims name the host owner's account (`actor_id`, which survives a renamed login), an issue as the event (`event_name`), the first attempt of the run (`run_attempt`), a repo the host's GitHub App is installed on (`repository_id`) and agentbox's reusable workflow at the release the host was given (`job_workflow_ref`). RBAC lets that identity read the host's session template and create a session from it, and nothing else. As creating a pod is as good as being root on the host, a ValidatingAdmissionPolicy compares what it creates with the template, for an issue of the repo in the token. It does not use Helm, which keeps its releases in Secrets and would need to list every Secret beside the sessions. The agent runs in the session, never in the job.
 
-It refines ADR 0007 and ADR 0009: the runner's controller reads the GitHub App's key from a copy in its own namespace, made on the host. It departs from ADR 0006 in one point: the CLI configures k3s over SSH and not through OpenTofu, as the configuration names the developer and their repos and changes with them. It shaped the views `containers`, `deployment` and `startSessionFromIssue`.
+Since 2027-01-02 the same check lets in the host owner's replies to a question (ADR 0012). The API also accepts `issue_comment` as the event and gives such a job an identity of its own, by `event_name`. That identity may create an `IssueComment` resource and nothing else, and the one for labels may not create it. An admission policy of its own compares the issue's link with the repo in the token. No claim names the issue or the comment, so for these the host trusts agentbox's workflow, as it does for a label. The job reaches no running session.
+
+It refines ADR 0007 and ADR 0009: the runner's controller reads the GitHub App's key from a copy in its own namespace, made on the host. It departs from ADR 0006 in one point: the CLI configures k3s over SSH and not through OpenTofu, as the configuration names the developer and their repos and changes with them. It shaped the views `containers`, `deployment`, `startSessionFromIssue` and `answerQuestion`.
 
 ### Consequences
 
@@ -48,6 +50,8 @@ It refines ADR 0007 and ADR 0009: the runner's controller reads the GitHub App's
 ### Confirmation
 
 A spike on the Kubernetes 1.36 API server with this configuration accepted the owner's job and refused eleven others, among them another account, another event, another workflow or ref, another host's audience and a forged signature; the accepted job could not read Secrets. Its tokens were signed by a stand-in for GitHub. k3s then judged GitHub's own tokens the same way in GitHub's CI, where a pod kept running through the restart. On the 1.36 API server the policy accepted the workflow's own session and refused eighteen altered ones, such as one with the host's disk or the app's key in it. A job on a real runner is still to be confirmed on a real host.
+
+The identity and the policy for replies were tried the same way on 2027-01-02; ADR 0012 has the results.
 
 ## Pros and Cons of the Options
 
