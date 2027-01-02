@@ -52,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [features-build, token-later, token-and-timed, session-creation, host-creation, listing-removal, github-app, github-login, start-failure, co-author, issues, other]
+        group: [features-build, token-later, token-and-timed, session-creation, host-creation, listing-removal, github-app, github-login, start-failure, co-author, claude-configuration, issues, other]
     env:
       SCENARIOS: |
         features-build: A new session opens with the workspace set up
@@ -72,6 +72,9 @@ jobs:
         co-author: The developer who started a session is co-author of its commits
         co-author: Without a co-author set, the GitHub user in the developer's git config is used
         co-author: A co-author GitHub does not know is left out, with a warning
+        claude-configuration: A plugin the workspace names is in every session started from it
+        claude-configuration: A hook added in one session does not run in another
+        claude-configuration: A plugin changed in one session is unchanged in another
         issues: The developer's host takes issues once they ask for it
         issues: NoVibe starts on an issue the developer labels
         issues: NoVibe starts on an issue although the host restarts right after the label

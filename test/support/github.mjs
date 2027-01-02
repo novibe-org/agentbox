@@ -14,10 +14,12 @@ import { fileURLToPath } from 'node:url'
 
 export const app = { id: '4242', slug: 'acme-agent', installation: 77, bot: 9001 }
 export const developer = { login: 'dev-42', id: 42, token: 'gho_agentboxTestDeveloper' }
-const repos = ['acme/app', 'acme/billing', 'acme/workspace']
+const repos = ['acme/app', 'acme/billing', 'acme/workspace', 'acme/plugins']
+const publicRepos = ['acme/app', 'acme/plugins']
 const installedOn = ['acme/app', 'acme/workspace']
 export const repositoryId = (repo) => 501 + repos.indexOf(repo)
 const apiPort = 8480
+export const apiUrl = (address) => `http://${address}:${apiPort}`
 const issuer = 'token.actions.githubusercontent.com'
 
 export function startGitHub(address, trees) {
@@ -54,7 +56,7 @@ export function startGitHub(address, trees) {
   const comments = join(dir, 'comments.json')
   return {
     address,
-    api: `http://${address}:${apiPort}`,
+    api: apiUrl(address),
     certificate: readFileSync(join(dir, 'tls.crt'), 'utf8'),
     privateKey,
     pulls: () => (existsSync(pulls) ? JSON.parse(readFileSync(pulls, 'utf8')) : []),
@@ -202,9 +204,9 @@ function serve(dir, address) {
     const url = new URL(request.url, 'https://github.com')
     const repo = url.pathname.match(/^\/([^/]+\/[^/]+?)(\.git)?\//)?.[1]
     const [, password] = Buffer.from(request.headers.authorization?.replace(/^basic /i, '') ?? '', 'base64').toString().split(':')
-    // As a GitHub Enterprise Server, it lets anyone read acme/app.
-    const reads = request.headers.host !== 'github.com' && repo === 'acme/app' && (url.pathname.endsWith('/git-upload-pack') || url.search === '?service=git-upload-pack')
-    const user = tokens.get(password) ?? (reads ? { login: '', repos: ['acme/app'] } : undefined)
+    // As a GitHub Enterprise Server, it lets anyone read its public repos.
+    const reads = request.headers.host !== 'github.com' && publicRepos.includes(repo) && (url.pathname.endsWith('/git-upload-pack') || url.search === '?service=git-upload-pack')
+    const user = tokens.get(password) ?? (reads ? { login: '', repos: publicRepos } : undefined)
     if (!user) return response.writeHead(401, { 'www-authenticate': 'Basic realm="GitHub"' }).end()
     if (!user.repos.includes(repo)) return response.writeHead(404).end('Repository not found.')
     const backend = spawn('git', ['http-backend'], {
