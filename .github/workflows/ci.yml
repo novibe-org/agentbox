@@ -155,3 +155,15 @@ jobs:
         with:
           name: test-results
           path: messages.ndjson
+
+  # The one check of this workflow that main requires: a new job belongs in needs.
+  passed:
+    needs: [module, lint, go, spec]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS"
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")'
