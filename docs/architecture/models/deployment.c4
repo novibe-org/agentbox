@@ -13,6 +13,8 @@ deployment {
       instanceOf agentbox.issue
       instanceOf agentbox.controller
       instanceOf agentbox.sessionTemplate
+      instanceOf agentbox.issueComment
+      instanceOf agentbox.question
       instanceOf agentbox.claudeToken
       instanceOf agentbox.githubAppKey
       instanceOf agentbox.githubToken
