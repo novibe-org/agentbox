@@ -185,6 +185,26 @@ Then('within a minute "acme-agent" comments on issue {int} that NoVibe has start
   assert.ok(comment.at - this.labelled < 60_000, `took ${comment.at - this.labelled} ms`)
 })
 
+// A session that an agentbox up to 0.11 started belongs to no issue.
+function copyWithoutIssue(from, to) {
+  const { items } = JSON.parse(succeeded(kubectl(['get', `configmap/${from}-setup`, `sandbox/${from}`, '-o', 'json'])).stdout)
+  const copies = items.map(({ apiVersion, kind, metadata, data, spec }) => ({ apiVersion, kind, metadata: { name: metadata.name, labels: metadata.labels }, data, spec }))
+  succeeded(kubectl(['create', '-f', '-'], JSON.stringify({ apiVersion: 'v1', kind: 'List', items: copies }).replaceAll(from, to)))
+}
+
+// Agent Sandbox makes a new pod at once, so it stops first.
+function withoutPod(session, work) {
+  const scale = (replicas) => succeeded(kubectl(['-n', 'agent-sandbox-system', 'scale', 'deployment/agent-sandbox-controller', `--replicas=${replicas}`]))
+  scale(0)
+  try {
+    succeeded(kubectl(['-n', 'agent-sandbox-system', 'wait', 'pod', '--all', '--for=delete', '--timeout=1m']))
+    succeeded(kubectl(['delete', 'pod', session, '--wait=true']))
+    work()
+  } finally {
+    scale(1)
+  }
+}
+
 // A stand-in for Claude Code in the session shows what the developer finds when they open it.
 Then('session {string} opens on {string} with issue {int} given to NoVibe', function (session, host, number) {
   // Right after the comment, and without a terminal, so without starting on the issue.
@@ -204,11 +224,25 @@ Then('session {string} opens on {string} with issue {int} given to NoVibe', func
   assert.doesNotMatch(open(), /claude in/, 'a later terminal starts on the issue again')
 
   // The developer can remove it, and one whose repo could not be cloned.
-  succeeded(kubectl(['create', '-f', '-'], JSON.stringify(issueResource('missing-14', `${this.github.api}/acme/missing/issues/14`))))
-  const refused = this.agentbox('open', 'missing-14')
-  assert.notEqual(refused.status, 0)
-  assert.match(refused.stderr, /missing-14 was not set up: not cloned/)
-  for (const id of [session, 'missing-14']) succeeded(this.agentbox('rm', id))
+  const startOnMissing = (name) => succeeded(kubectl(['create', '-f', '-'], JSON.stringify(issueResource(name, `${this.github.api}/acme/missing/issues/14`))))
+  const openMissing = (name) => {
+    const refused = this.agentbox('open', name)
+    assert.notEqual(refused.status, 0)
+    assert.match(refused.stderr, new RegExp(`${name} was not set up: not cloned`))
+  }
+  startOnMissing('missing-14')
+  openMissing('missing-14')
+  copyWithoutIssue('missing-14', 'missing-15')
+  startOnMissing('missing-15')
+  succeeded(kubectl(['wait', 'issues.agentbox.novibe.org/missing-15', '--for=jsonpath={.status.conditions[0].reason}=NameTaken', '--timeout=1m']))
+  openMissing('missing-15')
+  withoutPod('missing-14', () => {
+    const kept = this.agentbox('rm', 'missing-14')
+    assert.notEqual(kept.status, 0)
+    assert.match(kept.stderr, /missing-14 has lost its container, so its work cannot be checked/)
+  })
+  openMissing('missing-14')
+  for (const id of [session, 'missing-14', 'missing-15']) succeeded(this.agentbox('rm', id))
   assert.equal(succeeded(kubectl(['get', 'issues.agentbox.novibe.org,sandboxes,pods', '-o', 'name'])).stdout, '')
 })
 
