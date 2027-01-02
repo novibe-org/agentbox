@@ -48,6 +48,7 @@ GIT_CONFIG_COUNT=1
 GIT_CONFIG_KEY_0=include.path
 GIT_CONFIG_VALUE_0=/agentbox/github-token/gitconfig
 npm_config_store_dir=/agentbox/pnpm-store
+npm_config_prefix=/usr/local/share/npm-global
 pnpm_config_store_dir=/agentbox/pnpm-store
 COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 EDITOR=hx
@@ -65,12 +66,18 @@ git config --system credential."https://github.com".helper /usr/local/share/agen
 git config --system credential."https://github.com".useHttpPath true
 ssh-keyscan -t ed25519 github.com >> /etc/ssh/ssh_known_hosts 2>/dev/null
 
+mkdir -p /usr/local/share/npm-global
+chown "$USERNAME:$USERNAME" /usr/local/share/npm-global
+
 mkdir -p "$USER_HOME/.config/lazygit" "$USER_HOME/.ssh"
 cat > "$USER_HOME/.config/lazygit/config.yml" <<'YAML'
 git:
   diffRenderers:
     - command: delta --dark --paging=never --line-numbers
 YAML
+grep -qs '^PATH="/usr/local/share/agentbox/bin:/usr/local/share/npm-global/bin:$PATH"$' "$USER_HOME/.profile" ||
+  printf '\nPATH="/usr/local/share/agentbox/bin:/usr/local/share/npm-global/bin:$PATH"\n' >> "$USER_HOME/.profile"
+chown "$USERNAME:$USERNAME" "$USER_HOME/.profile"
 chown -R "$USERNAME:$USERNAME" "$USER_HOME/.config" "$USER_HOME/.ssh"
 chmod 700 "$USER_HOME/.ssh"
 

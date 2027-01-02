@@ -13,3 +13,12 @@ docker run --rm "$1" sh -ec '
 git --version
 python3 -m venv /tmp/venv && /tmp/venv/bin/pip --version
 for tool in fd file less make rg rsync tmux tree zip; do command -v "$tool"; done'
+docker run --rm -u node "$1" sh -ec '
+mkdir -p ~/.local/bin && ln -s /bin/true ~/.local/bin/claude
+for shell in "bash -lc" "bash -ic" "bash -c" "sh -c"; do
+  test "$($shell "command -v claude" 2>/dev/null)" = /usr/local/share/agentbox/bin/claude
+done
+test -w /usr/local/share/npm-global && test "$(npm prefix -g)" = /usr/local/share/npm-global
+for shell in "bash -lc" "bash -ic" "bash -c" "sh -c"; do
+  $shell "case \":\$PATH:\" in *:/usr/local/share/npm-global/bin:*) ;; *) exit 1 ;; esac" 2>/dev/null
+done'
