@@ -82,6 +82,18 @@ model {
       description 'A reply of the host owner to a question NoVibe asked on an issue: the issue\'s link, the author, the time and the text.'
       technology 'Kubernetes custom resource IssueComment'
     }
+    question = store 'Question' {
+      description 'What NoVibe asks the host owner on an issue: the issue\'s link, the questions with their options, and the answer once there is one.'
+      technology 'Kubernetes custom resource Question'
+    }
+    controller = application 'Controller' {
+      description 'Brings each question to its issue and the host owner\'s reply back to it, one per host.'
+      technology 'Go, Kubebuilder; OCI image on ghcr.io, built with each CLI release'
+    }
+    controllerChart = library 'Controller chart' {
+      description 'Helm chart for the controller, its rights and the definitions of Question and IssueComment.'
+      technology 'Helm'
+    }
     issueRunner = application 'Issue runner' {
       description 'The host\'s self-hosted GitHub Actions runner for the organization, a pod per job, holding neither the Claude token nor any right on the host.'
       technology 'Actions Runner Controller, runner scale set, a NetworkPolicy that leaves it only the internet and the Kubernetes API'
@@ -142,15 +154,29 @@ model {
     issueWorkflow -> session 'starts' {
       technology 'The host\'s Kubernetes API, with the job\'s OpenID Connect token from GitHub'
     }
-    cli -> issueComment 'installs the definition of, and deletes together with its session' {
+    cli -> controllerChart 'installs on a host that takes issues' {
+      technology 'Helm, over the SSH tunnel'
+    }
+    controllerChart -> controller 'runs, pinned by the digest of the CLI\'s release'
+    cli -> issueComment 'deletes together with its session' {
+      technology 'kubectl, over the SSH tunnel'
+    }
+    cli -> question 'deletes together with its session' {
       technology 'kubectl, over the SSH tunnel'
     }
     issueWorkflow -> issueComment 'creates, from a comment on an issue that waits' {
       technology 'The host\'s Kubernetes API, with the job\'s OpenID Connect token from GitHub, as an identity that may do nothing else'
     }
-    session -> issueComment 'watches for the replies to its question' {
-      technology 'Kubernetes list and watch, with a ServiceAccount that may do nothing else'
+    session -> question 'creates, and watches for the answer' {
+      technology 'The host\'s Kubernetes API, with a ServiceAccount that may do nothing else and does not reach the dev container'
     }
+    controller -> question 'watches, and writes the answer to' {
+      technology 'Kubernetes watch'
+    }
+    controller -> issueComment 'watches for the reply to an open question' {
+      technology 'Kubernetes watch'
+    }
+    controller -> githubToken 'reads at each use'
     session -> feature 'is built with, and gives the co-author that its git commit adds to'
     feature -> githubToken 'has git and the GitHub CLI read at each use'
     sessionChart -> sessionImage 'runs each session pod from, pinned by the digest of the CLI\'s release'
@@ -178,7 +204,7 @@ model {
   agentbox.session -> github 'comments on the issue it was started for on' {
     technology 'GitHub REST API, with the GitHub App token'
   }
-  agentbox.session -> github 'posts NoVibe\'s questions to the issue, and labels and assigns it while it waits, on' {
+  agentbox.controller -> github 'posts NoVibe\'s questions to the issue, and labels and assigns it while it waits, on' {
     technology 'GitHub REST API, with the GitHub App token'
   }
   agentbox.issueRunner -> github 'waits for jobs from' {

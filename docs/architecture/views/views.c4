@@ -62,13 +62,17 @@ views {
 
   dynamic view answerQuestion {
     title 'Answer NoVibe\'s question on the issue'
-    agentbox.session -> github 'asks on issue 12, labels it novibe:waiting and assigns it to the developer'
+    agentbox.session -> agentbox.question 'creates it with what NoVibe asks'
+    agentbox.controller -> agentbox.question 'is told of it by its watch'
+    agentbox.controller -> github 'asks on issue 12, labels it novibe:waiting and assigns it to the developer'
     developer -> github 'replies on issue 12'
     agentbox.issueRunner -> github 'takes the job'
     agentbox.issueRunner -> agentbox.issueWorkflow 'runs it in a new pod'
     agentbox.issueWorkflow -> agentbox.issueComment 'creates it, once the host\'s Kubernetes API has checked the job\'s token'
-    agentbox.session -> agentbox.issueComment 'is told of it by its watch, and carries on in the same conversation'
-    agentbox.session -> github 'takes the label off'
+    agentbox.controller -> agentbox.issueComment 'is told of it by its watch'
+    agentbox.controller -> agentbox.question 'writes the answer to it'
+    agentbox.session -> agentbox.question 'is told of the answer by its watch, and carries on in the same conversation'
+    agentbox.controller -> github 'takes the label off'
   }
 
   deployment view deployment {

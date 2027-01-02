@@ -21,7 +21,7 @@ A session started for a GitHub issue waits until the developer opens a terminal,
 
 * Where it runs: interactive Claude Code in the session's tmux, or `claude -p`, which ends at a question and is resumed
 * What it may do: auto mode, or bypassing the permission checks
-* How a reply reaches the session: a custom resource that a job creates and the session watches, a ConfigMap, a Kubernetes Event, or a message broker
+* How a reply reaches the host: a custom resource that a job creates, a ConfigMap, a Kubernetes Event, or a message broker
 
 ## Decision Outcome
 
@@ -31,11 +31,11 @@ Chosen options: interactive Claude Code in tmux, auto mode, and a custom resourc
 
 **It runs in auto mode**, in which Claude Code checks risky actions itself and blocks them.
 
-**A reply arrives as an `IssueComment`.** A comment runs the issue workflow on the host's runner, which creates one `IssueComment` per comment (ADR 0010). It holds the issue's link, the author, the time and the text. The session lists and watches the ones labelled with its name, using a ServiceAccount that may do nothing else and that does not reach the dev container. A reply counts only if it is newer than the question. The session waits 10 seconds after the first and takes what has arrived as one answer. When it starts again with an open question, it also reads the issue's comments from GitHub once, as GitHub drops a job after 24 hours.
+**A reply arrives as an `IssueComment`.** A comment runs the issue workflow on the host's runner, which creates one `IssueComment` per comment (ADR 0010). It holds the issue's link, the author, the time and the text. The controller on the host (ADR 0013) matches it to the open question of that issue. A reply counts only if it is newer than the question. The controller waits 10 seconds after the first and takes what has arrived as one answer. When it starts again with an open question, it also reads the issue's comments from GitHub once, as GitHub drops a job after 24 hours.
 
-**The workflow decides before a runner is involved.** Its job runs only for a new comment that a person wrote, not on a pull request, on an issue labelled `novibe:waiting`, by an assignee who is also in the organization variable `AGENTBOX_HOST_OWNERS`. The session assigns the issue to the host's owner when it asks. The variable keeps an assigned colleague without a host from leaving a job queued for a runner that does not exist.
+**The workflow decides before a runner is involved.** Its job runs only for a new comment that a person wrote, not on a pull request, on an issue labelled `novibe:waiting`, by an assignee who is also in the organization variable `AGENTBOX_HOST_OWNERS`. The controller assigns the issue to the host's owner when it posts the question. The variable keeps an assigned colleague without a host from leaving a job queued for a runner that does not exist.
 
-The session does not depend on who creates the resource, so another source or a central queue (issue #72) can take the job's place.
+The controller does not depend on who creates the resource, so another source or a central queue (issue #72) can take the job's place.
 
 It shaped the views `containers`, `deployment` and `answerQuestion`.
 
