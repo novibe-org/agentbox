@@ -202,7 +202,7 @@ terminal=$(readlink "/proc/$PPID/fd/1")
 case $terminal in /dev/pts/*) ;; *) exit 0 ;; esac
 # A subagent's tools finish while another agent may still be waiting for the developer.
 if [ "$2" = main-agent ]; then
-  python3 -c 'import json, sys; sys.exit("agent_id" in json.load(sys.stdin))' 2>/dev/null || exit 0
+  python3 -I -c 'import json, sys; sys.exit("agent_id" in json.load(sys.stdin))' 2>/dev/null || exit 0
 fi
 case $1 in
   working) status=working color=#ff9500 ;;
