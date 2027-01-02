@@ -157,11 +157,13 @@ function foundOrFail(description: string, { status, stderr }: Outcome): boolean 
 
 const resourceExists = (cluster: Cluster, resource: string) => foundOrFail(resource, cluster.attempt('kubectl', ['get', resource]))
 
-export const hasPod = (cluster: Cluster, id: string) => listSessionsOn(cluster).some((session) => session.id === id)
+const hasPod = (cluster: Cluster, id: string) => listSessionsOn(cluster).some((session) => session.id === id)
 
-// A session can have lost its pod, and an issue can wait for a session that did not start.
-export const isRemovable = (cluster: Cluster, id: string) =>
-  hasPod(cluster, id) || resourceExists(cluster, `sandbox/${id}`) || resourceExists(cluster, issueResource(id))
+// A session that lost its pod gets a new one from its sandbox.
+export const hasSession = (cluster: Cluster, id: string) => hasPod(cluster, id) || resourceExists(cluster, `sandbox/${id}`)
+
+// An issue can wait for a session that did not start.
+export const isRemovable = (cluster: Cluster, id: string) => hasSession(cluster, id) || resourceExists(cluster, issueResource(id))
 
 function removalRefusal(cluster: Cluster, id: string): Removed | undefined {
   const checked = cluster.attempt('kubectl', ['exec', id, '--', 'sh', '-c', unpushedWork(id)])
