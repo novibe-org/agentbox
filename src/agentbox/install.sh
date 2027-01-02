@@ -38,6 +38,25 @@ chmod a+x /etc/claude-code /etc/claude-code/.claude
 chmod a+rx "$SKILLS"
 chmod -R a+rX "$SKILLS/security-audit"
 
+mkdir -p /etc/claude-code/managed-settings.d
+chmod a+rx /etc/claude-code/managed-settings.d
+cat > /etc/claude-code/managed-settings.d/agentbox.json <<'JSON'
+{
+  "hooks": {
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "exec /usr/local/share/agentbox/session-status working" }] }],
+    "PermissionRequest": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "exec /usr/local/share/agentbox/session-status waiting" }] }],
+    "PostToolBatch": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "exec /usr/local/share/agentbox/session-status working main-agent" }] }],
+    "Elicitation": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "exec /usr/local/share/agentbox/session-status waiting" }] }],
+    "ElicitationResult": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "exec /usr/local/share/agentbox/session-status working" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "exec /usr/local/share/agentbox/session-status done" }] }],
+    "StopFailure": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "exec /usr/local/share/agentbox/session-status error" }] }],
+    "Interrupt": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "exec /usr/local/share/agentbox/session-status none" }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "timeout": 1, "command": "exec /usr/local/share/agentbox/session-status none" }] }]
+  }
+}
+JSON
+chmod 644 /etc/claude-code/managed-settings.d/agentbox.json
+
 # Login shells over SSH don't see containerEnv, so repeat it here.
 cat > /etc/environment <<ENV
 PATH=/usr/local/share/agentbox/bin:$USER_HOME/.local/bin:/usr/local/share/npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -175,7 +194,27 @@ while [ -n "$repo" ]; do
 done
 printf 'username=x-access-token\npassword=%s\n' "$token"
 SH
-chmod 755 /usr/local/share/agentbox/bin/claude /usr/local/share/agentbox/bin/gh /usr/local/share/agentbox/bin/git /usr/local/share/agentbox/git-credential-github
+cat > /usr/local/share/agentbox/session-status <<'SH'
+#!/bin/sh
+# Prints iTerm2's session status. Claude Code gives its hooks no terminal, so it goes to Claude Code's own.
+[ -n "$TMUX" ] || exit 0
+terminal=$(readlink "/proc/$PPID/fd/1")
+case $terminal in /dev/pts/*) ;; *) exit 0 ;; esac
+# A subagent's tools finish while another agent may still be waiting for the developer.
+if [ "$2" = main-agent ]; then
+  python3 -c 'import json, sys; sys.exit("agent_id" in json.load(sys.stdin))' 2>/dev/null || exit 0
+fi
+case $1 in
+  working) status=working color=#ff9500 ;;
+  waiting) status=waiting color=#007aff ;;
+  done) status=done color=#34c759 ;;
+  error) status=error color=#ff3b30 ;;
+  *) status= color= ;;
+esac
+{ printf '\033]21337;status=%s;indicator=%s;status-color=%s\033\\' "$status" "$color" "$color" >"$terminal"; } 2>/dev/null
+exit 0
+SH
+chmod 755 /usr/local/share/agentbox/bin/claude /usr/local/share/agentbox/bin/gh /usr/local/share/agentbox/bin/git /usr/local/share/agentbox/git-credential-github /usr/local/share/agentbox/session-status
 
 cat >> /etc/bash.bashrc <<'SH'
 [ "$PWD" = "$HOME" ] && for d in /workspaces/*/; do cd "$d"; break; done

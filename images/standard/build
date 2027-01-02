@@ -22,3 +22,4 @@ test -w /usr/local/share/npm-global && test "$(npm prefix -g)" = /usr/local/shar
 for shell in "bash -lc" "bash -ic" "bash -c" "sh -c"; do
   $shell "case \":\$PATH:\" in *:/usr/local/share/npm-global/bin:*) ;; *) exit 1 ;; esac" 2>/dev/null
 done'
+docker run --rm -i -u node "$1" python3 - <"$repo/images/standard/session-status.py"

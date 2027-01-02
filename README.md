@@ -183,6 +183,8 @@ agentbox rm fix-login
 
 `open` and `new` attach to the session's tmux session, named after it, and create it the first time; in iTerm2 with `tmux -CC`, so its windows are native tabs. What runs in it, such as Claude Code, keeps running while you are away, and after a sleep or a dropped connection `agentbox open` brings it back as you left it. Without a terminal, with `AGENTBOX_MULTIPLEXER=none`, or in a dev container without tmux (one built without the agentbox Feature), you get a plain shell. See [ADR 0011](docs/adrs/0011-sessions-open-in-tmux-not-cmux.md).
 
+In iTerm2 each tab shows its [session status](https://iterm2.com/documentation-session-status.html): Claude is *working*, *waiting* for you, *done*, or stopped with an *error*. Nothing to set up, and nothing changes in other terminals or without tmux. The Feature's hooks in Claude Code's [managed settings](https://code.claude.com/docs/en/managed-settings) only print it to the terminal, so a session gets no access to iTerm2. After you allow a command, the tab stays on *waiting* until the command ends. Claude Code settings that an organization manages from its server replace these hooks, and then there is no status.
+
 ### Configuration
 
 | Variable           | Default                   | Meaning                                                                  |
