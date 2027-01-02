@@ -91,11 +91,11 @@ model {
       technology 'Kubernetes custom resource IssueComment'
     }
     question = store 'Question' {
-      description 'What NoVibe asks the host owner on an issue: the issue\'s link, the questions with their options, and what the controller did with them.'
+      description 'What NoVibe asks the host owner on an issue: the name of its Issue, the questions with their options, and what the controller did with them.'
       technology 'Kubernetes custom resource Question'
     }
     questionHook = library 'Question hook' {
-      description 'The program Claude Code calls for a question when nobody is at the terminal.'
+      description 'The program in a session that starts Claude Code in its conversation, and that Claude Code calls for each question.'
       technology 'Go, Claude Code PreToolUse hook'
     }
     controller = application 'Controller' {
@@ -103,7 +103,7 @@ model {
       technology 'Go, Kubebuilder; OCI image on ghcr.io, built with each CLI release'
     }
     controllerChart = library 'Controller chart' {
-      description 'Helm chart for the controller, its rights, the definitions of its resources, and what the issue workflow may do with them.'
+      description 'Helm chart for the controller, its rights, the definitions of its resources, and what the issue workflow and the sessions may do with them.'
       technology 'Helm'
     }
     issueRunner = application 'Issue runner' {
@@ -136,7 +136,7 @@ model {
     cli -> sessionChart 'installs, lists and uninstalls one release per session' {
       technology 'Helm, over an SSH tunnel to the host\'s Kubernetes API'
     }
-    cli -> session 'lists, waits until set up, and checks for unpushed work before deleting' {
+    cli -> session 'lists, waits until set up, resumes when suspended, and checks for unpushed work before deleting' {
       technology 'kubectl, over the SSH tunnel'
     }
     cli -> session 'attaches the developer\'s terminal to the session\'s tmux, or opens a plain shell' {
@@ -183,7 +183,9 @@ model {
       technology 'The host\'s Kubernetes API, with the job\'s OpenID Connect token from GitHub, as an identity that may do nothing else'
     }
     session -> questionHook 'has Claude Code call'
-    questionHook -> question 'creates' {
+    questionHook -> claudeToken 'keeps out of questions'
+    questionHook -> githubToken 'keeps out of questions'
+    questionHook -> question 'creates, when no terminal is attached' {
       technology 'The host\'s Kubernetes API, with a token of the session that may do nothing else'
     }
     controller -> question 'watches, and records what it did for it in' {

@@ -31,7 +31,7 @@ Chosen option: "Suspend the session at a question, and resume its conversation w
 
 **It runs in tmux, in auto mode.** The session starts Claude Code in the tmux session that `agentbox open` attaches to (ADR 0011). In auto mode, Claude Code checks risky actions itself and blocks them.
 
-**A hook hands the question over.** Claude Code calls a `PreToolUse` hook, a small Go program, for its question dialog. With a terminal attached, the hook does nothing and the dialog appears. With none, it creates a `Question` on the host and returns at once, and Claude Code ends its turn. The NoVibe plugin stays as it is.
+**A hook hands the question over.** Claude Code calls a `PreToolUse` hook, a small Go program, for its question dialog. With a terminal attached, the hook does nothing and the dialog appears. With none, it creates a `Question` on the host and returns at once, and Claude Code ends its turn. While the host does not answer, it tries again for up to four minutes; after that the dialog appears in the terminal. The NoVibe plugin stays as it is.
 
 **The controller does the rest** (ADR 0013). It posts the question on the issue and suspends the session through Agent Sandbox, which removes the pod and keeps its volume. A reply on the issue runs the issue workflow on the host's runner, which creates an `IssueComment` (ADR 0010). One that is newer than the open question of its issue is the answer. The controller puts it into the session's setup and resumes the session, whose setup starts Claude Code with `--resume` and the reply as its next message.
 
