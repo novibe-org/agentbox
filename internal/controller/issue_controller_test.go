@@ -44,7 +44,7 @@ func runWithAPI(m *testing.M) int {
 		CRDInstallOptions: envtest.CRDInstallOptions{
 			Paths:              []string{filepath.Join("..", "..", "charts", "controller", "templates", "agentbox.novibe.org_issues.yaml")},
 			ErrorIfPathMissing: true,
-			CRDs:               []*apiextensionsv1.CustomResourceDefinition{sandboxDefinition()},
+			CRDs:               []*apiextensionsv1.CustomResourceDefinition{sandboxDefinitionWithAnySpec()},
 		},
 	}
 	config, err := environment.Start()
@@ -68,8 +68,7 @@ func runWithAPI(m *testing.M) int {
 	return m.Run()
 }
 
-// sandboxDefinition takes any spec, as what Agent Sandbox makes of it is for the scenarios to show.
-func sandboxDefinition() *apiextensionsv1.CustomResourceDefinition {
+func sandboxDefinitionWithAnySpec() *apiextensionsv1.CustomResourceDefinition {
 	anything := true
 	return &apiextensionsv1.CustomResourceDefinition{
 		Name: "sandboxes." + sandboxGVK.Group,
@@ -87,7 +86,6 @@ func sandboxDefinition() *apiextensionsv1.CustomResourceDefinition {
 	}
 }
 
-// createHostNamespace makes a namespace with a session template, so that no test sees another's sessions.
 func createHostNamespace(t *testing.T) string {
 	t.Helper()
 	namespace := &corev1.Namespace{GenerateName: "host-"}
@@ -121,8 +119,7 @@ func reconcile(t *testing.T, through client.Client, issue *agentboxv1alpha1.Issu
 	return err
 }
 
-// sandbox is the session of issue 12.
-func sandbox(namespace string) *unstructured.Unstructured {
+func sandboxOfIssue12(namespace string) *unstructured.Unstructured {
 	object := &unstructured.Unstructured{}
 	object.SetGroupVersionKind(sandboxGVK)
 	object.SetNamespace(namespace)
@@ -152,7 +149,7 @@ func TestStartsTheSessionWithTheIssue(t *testing.T) {
 	must(t, api.Create(t.Context(), issue))
 	must(t, reconcile(t, api, issue))
 
-	session := sandbox(issue.Namespace)
+	session := sandboxOfIssue12(issue.Namespace)
 	must(t, api.Get(t.Context(), client.ObjectKeyFromObject(session), session))
 	env, _, _ := unstructured.NestedSlice(session.Object, "spec", "env")
 	want := `[map[name:SESSION_REPOSITORY value:https://github.com/acme/app.git] map[name:SESSION_ISSUE value:acme/app/issues/12]]`
@@ -178,19 +175,18 @@ func TestDoesNotStartASessionAgainThatIsGone(t *testing.T) {
 	issue := issue12(createHostNamespace(t))
 	must(t, api.Create(t.Context(), issue))
 	must(t, reconcile(t, api, issue))
-	must(t, api.Delete(t.Context(), sandbox(issue.Namespace)))
+	must(t, api.Delete(t.Context(), sandboxOfIssue12(issue.Namespace)))
 	must(t, reconcile(t, api, issue))
 
-	session := sandbox(issue.Namespace)
+	session := sandboxOfIssue12(issue.Namespace)
 	if err := api.Get(t.Context(), client.ObjectKeyFromObject(session), session); !apierrors.IsNotFound(err) {
 		t.Errorf("the session is back: %v", err)
 	}
 }
 
-// The controller stops after each object it creates, then starts again.
-func TestCarriesOnWhereItStopped(t *testing.T) {
-	for _, last := range []string{"ConfigMap", "Sandbox"} {
-		t.Run(last, func(t *testing.T) {
+func TestCarriesOnAfterStoppingAtEachObject(t *testing.T) {
+	for _, stopsAfter := range []string{"ConfigMap", "Sandbox"} {
+		t.Run(stopsAfter, func(t *testing.T) {
 			issue := issue12(createHostNamespace(t))
 			must(t, api.Create(t.Context(), issue))
 			stopped := false
@@ -199,7 +195,7 @@ func TestCarriesOnWhereItStopped(t *testing.T) {
 					if stopped {
 						return context.Canceled
 					}
-					stopped = object.GetObjectKind().GroupVersionKind().Kind == last
+					stopped = object.GetObjectKind().GroupVersionKind().Kind == stopsAfter
 					return next.Create(ctx, object, options...)
 				},
 				SubResourcePatch: func(context.Context, client.Client, string, client.Object, client.Patch, ...client.SubResourcePatchOption) error {
@@ -248,7 +244,7 @@ func TestAChangedTemplateReachesNewSessionsOnly(t *testing.T) {
 
 func TestLeavesAnotherSessionOfThatNameAlone(t *testing.T) {
 	issue := issue12(createHostNamespace(t))
-	other := sandbox(issue.Namespace)
+	other := sandboxOfIssue12(issue.Namespace)
 	must(t, api.Create(t.Context(), other))
 	must(t, api.Create(t.Context(), issue))
 	if err := reconcile(t, api, issue); err == nil {
@@ -323,7 +319,7 @@ func TestUsesOneTemplateWhenItChangesHalfway(t *testing.T) {
 
 func TestGivesAnotherSessionOfThatNameNoSetup(t *testing.T) {
 	issue := issue12(createHostNamespace(t))
-	must(t, api.Create(t.Context(), sandbox(issue.Namespace)))
+	must(t, api.Create(t.Context(), sandboxOfIssue12(issue.Namespace)))
 	must(t, api.Create(t.Context(), issue))
 	if err := reconcile(t, api, issue); err == nil {
 		t.Error("the controller does not try again")

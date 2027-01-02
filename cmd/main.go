@@ -1,4 +1,3 @@
-// The controller of a host. The CLI installs it with the chart in charts/controller.
 package main
 
 import (

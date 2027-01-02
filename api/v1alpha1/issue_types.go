@@ -4,7 +4,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// ConditionSessionStarted is true once the session of an issue was started, and stays true when the session is gone.
 const ConditionSessionStarted = "SessionStarted"
 
 // IssueSpec is the issue as it was when its label was set.

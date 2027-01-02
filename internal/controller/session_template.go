@@ -11,26 +11,22 @@ import (
 	agentboxv1alpha1 "github.com/novibe-org/agentbox/api/v1alpha1"
 )
 
-// The session's setup is a ConfigMap, where charts/session/setup.sh finds the issue as a file.
 const (
 	setupKind   = "ConfigMap"
 	issueFile   = "issue.md"
 	sandboxKind = "Sandbox"
 )
 
-// What the CLI leaves in the session template for an issue's own values.
 const (
 	sessionPlaceholder    = "agentbox-issue-session"
 	repositoryPlaceholder = "agentbox-issue-repository"
 	numberPlaceholder     = "agentbox-issue-number"
 )
 
-// session is a session of the host as Kubernetes objects.
 type session struct {
 	setup, sandbox *unstructured.Unstructured
 }
 
-// sessionFor fills the host's session template in for an issue. The issue's text goes in last, as data.
 func sessionFor(issue *agentboxv1alpha1.Issue, template string) (session, error) {
 	repository, number, err := repositoryAndNumber(issue.Spec.URL)
 	if err != nil {
@@ -50,11 +46,15 @@ func sessionFor(issue *agentboxv1alpha1.Issue, template string) (session, error)
 	if filled.setup == nil || filled.sandbox == nil {
 		return session{}, fmt.Errorf("the session template needs a %s and a %s", setupKind, sandboxKind)
 	}
+	return filled, addIssueText(filled.setup, issue)
+}
+
+func addIssueText(setup *unstructured.Unstructured, issue *agentboxv1alpha1.Issue) error {
 	text := fmt.Sprintf("# %s\n\n%s\n", issue.Spec.Title, issue.Spec.Body)
-	if err := unstructured.SetNestedField(filled.setup.Object, text, "data", issueFile); err != nil {
-		return session{}, fmt.Errorf("the setup in the session template has no data: %w", err)
+	if err := unstructured.SetNestedField(setup.Object, text, "data", issueFile); err != nil {
+		return fmt.Errorf("the setup in the session template has no data: %w", err)
 	}
-	return filled, nil
+	return nil
 }
 
 func withReplacedStrings(value any, replacer *strings.Replacer) any {

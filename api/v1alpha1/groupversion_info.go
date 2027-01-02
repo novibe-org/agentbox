@@ -1,4 +1,3 @@
-// Package v1alpha1 contains the resources of a host that the controller acts on.
 // +kubebuilder:object:generate=true
 // +groupName=agentbox.novibe.org
 package v1alpha1

@@ -1,4 +1,3 @@
-// Package controller does on the host what its issues call for.
 package controller
 
 import (
@@ -24,7 +23,6 @@ const (
 	templateKey  = "session.json"
 )
 
-// Reasons of the condition SessionStarted.
 const (
 	reasonStarted   = "Started"
 	reasonNameTaken = "NameTaken"
@@ -33,10 +31,8 @@ const (
 
 var errNameTaken = errors.New("the name belongs to another session")
 
-// IssueReconciler starts the session of each issue, once.
 type IssueReconciler struct {
 	client.Client
-	// APIReader reads from the API itself, so the controller keeps no copy of every ConfigMap.
 	APIReader client.Reader
 }
 
@@ -46,21 +42,24 @@ type IssueReconciler struct {
 // +kubebuilder:rbac:groups="",namespace=default,resources=configmaps,verbs=get;create;update
 // +kubebuilder:rbac:groups=agents.x-k8s.io,namespace=default,resources=sandboxes,verbs=get;create
 
-// Reconcile starts the session of an issue, unless it was started before: one that is gone is not started again.
 func (r *IssueReconciler) Reconcile(ctx context.Context, request ctrl.Request) (ctrl.Result, error) {
 	issue := &agentboxv1alpha1.Issue{}
 	if err := r.Get(ctx, request.NamespacedName, issue); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	if !needsSession(issue) {
+	if isBeingDeleted(issue) || wasSessionStarted(issue) {
 		return ctrl.Result{}, nil
 	}
 	startErr := r.startSession(ctx, issue)
 	return ctrl.Result{}, errors.Join(startErr, r.recordSessionStartedCondition(ctx, issue, startErr))
 }
 
-func needsSession(issue *agentboxv1alpha1.Issue) bool {
-	return issue.DeletionTimestamp.IsZero() && !meta.IsStatusConditionTrue(issue.Status.Conditions, agentboxv1alpha1.ConditionSessionStarted)
+func isBeingDeleted(issue *agentboxv1alpha1.Issue) bool {
+	return !issue.DeletionTimestamp.IsZero()
+}
+
+func wasSessionStarted(issue *agentboxv1alpha1.Issue) bool {
+	return meta.IsStatusConditionTrue(issue.Status.Conditions, agentboxv1alpha1.ConditionSessionStarted)
 }
 
 func (r *IssueReconciler) startSession(ctx context.Context, issue *agentboxv1alpha1.Issue) error {
@@ -78,12 +77,11 @@ func (r *IssueReconciler) startSession(ctx context.Context, issue *agentboxv1alp
 			return err
 		}
 	}
-	// The setup comes before the sandbox, so a sandbox of this issue has the setup it was made with.
-	started, err := r.isCreatedFor(ctx, issue, session.sandbox)
-	if err != nil || started {
+	hasSandbox, err := r.existsForIssue(ctx, issue, session.sandbox)
+	if err != nil || hasSandbox {
 		return err
 	}
-	if err := r.createOrReplace(ctx, issue, session.setup); err != nil {
+	if err := r.createOrReplaceUnusedSetup(ctx, issue, session.setup); err != nil {
 		return fmt.Errorf("creating the setup %s: %w", session.setup.GetName(), err)
 	}
 	if err := r.Create(ctx, session.sandbox); err != nil {
@@ -92,20 +90,18 @@ func (r *IssueReconciler) startSession(ctx context.Context, issue *agentboxv1alp
 	return nil
 }
 
-// createOrReplace leaves no setup of an earlier template to a session that did not start with it.
-func (r *IssueReconciler) createOrReplace(ctx context.Context, issue *agentboxv1alpha1.Issue, setup *unstructured.Unstructured) error {
-	created, err := r.isCreatedFor(ctx, issue, setup)
+func (r *IssueReconciler) createOrReplaceUnusedSetup(ctx context.Context, issue *agentboxv1alpha1.Issue, setup *unstructured.Unstructured) error {
+	hasSetup, err := r.existsForIssue(ctx, issue, setup)
 	if err != nil {
 		return err
 	}
-	if created {
+	if hasSetup {
 		return r.Update(ctx, setup)
 	}
 	return r.Create(ctx, setup)
 }
 
-// isCreatedFor fails when an object of that name is there, but belongs to something else.
-func (r *IssueReconciler) isCreatedFor(ctx context.Context, issue *agentboxv1alpha1.Issue, object *unstructured.Unstructured) (bool, error) {
+func (r *IssueReconciler) existsForIssue(ctx context.Context, issue *agentboxv1alpha1.Issue, object *unstructured.Unstructured) (bool, error) {
 	existing := &unstructured.Unstructured{}
 	existing.SetGroupVersionKind(object.GroupVersionKind())
 	if err := r.APIReader.Get(ctx, client.ObjectKeyFromObject(object), existing); err != nil {
@@ -118,12 +114,11 @@ func (r *IssueReconciler) isCreatedFor(ctx context.Context, issue *agentboxv1alp
 }
 
 func (r *IssueReconciler) recordSessionStartedCondition(ctx context.Context, issue *agentboxv1alpha1.Issue, startErr error) error {
-	// An issue that was deleted and filed again under this name has a session of its own to start.
-	unchanged := client.MergeFromWithOptions(issue.DeepCopy(), client.MergeFromWithOptimisticLock{})
+	patchUnlessReplaced := client.MergeFromWithOptions(issue.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	if !meta.SetStatusCondition(&issue.Status.Conditions, sessionStartedCondition(issue.Generation, startErr)) {
 		return nil
 	}
-	return client.IgnoreNotFound(r.Status().Patch(ctx, issue, unchanged))
+	return client.IgnoreNotFound(r.Status().Patch(ctx, issue, patchUnlessReplaced))
 }
 
 func sessionStartedCondition(generation int64, startErr error) metav1.Condition {
@@ -139,7 +134,6 @@ func sessionStartedCondition(generation int64, startErr error) metav1.Condition 
 	return condition
 }
 
-// SetupWithManager has the manager call the reconciler for each new issue.
 func (r *IssueReconciler) SetupWithManager(manager ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(manager).
 		For(&agentboxv1alpha1.Issue{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
