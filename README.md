@@ -12,7 +12,7 @@ agentbox is three things:
 
 ## Isolation
 
-Sessions are isolated from each other and from your laptop, not from your accounts. Every session sees the same Claude Code login, GitHub login and git identity, and clones and pushes GitHub over HTTPS with that login. Your SSH agent is still forwarded in while you are connected. An agent in a session can push wherever you can, unless the host has a [GitHub App](#github-with-your-github-app): then it reaches only the repos the app is installed on.
+Sessions are isolated from each other and from your laptop, not from your accounts. What a session changes in its Claude Code configuration, such as settings, hooks and plugins, stays in that session, but sessions still share and can write [the directories below](#the-session-host). Every session sees the same GitHub login and git identity, and on a host with [your token](#claude-code-with-your-token) the same Claude Code login, and clones and pushes GitHub over HTTPS with that login. Your SSH agent is still forwarded in while you are connected. An agent in a session can push wherever you can, unless the host has a [GitHub App](#github-with-your-github-app): then it reaches only the repos the app is installed on.
 
 ## Setup at a glance
 
@@ -27,7 +27,6 @@ A host is a server that `agentbox host create` made: k3s, whose session pods run
 
 | Host                           | Container              | Holds                       |
 | ------------------------------ | ---------------------- | --------------------------- |
-| `/var/lib/agentbox/claude`     | `/agentbox/claude`     | Claude Code login, settings |
 | `/var/lib/agentbox/gh`         | `/agentbox/gh`         | GitHub CLI login            |
 | `/var/lib/agentbox/git`        | `/agentbox/git`        | git identity (`config`)     |
 | `/var/lib/agentbox/pnpm-store` | `/agentbox/pnpm-store` | pnpm package store          |
@@ -37,6 +36,8 @@ The `security-audit` skill is installed in Claude Code's managed skills folder, 
 A session is a `Sandbox` named after it, with the label `agentbox.session=<id>`, and its pod of the same name. It clones the workspace repo onto its own volume at `/workspaces/<id>` and runs the repo's dev container in its own Docker, so the session can run containers, or a local Kubernetes cluster, without reaching the host's. Root in a session is not root on the host: Sysbox maps it to an unprivileged user. The dev container user must be uid 1000, as `node` is in the Node images.
 
 The shared directories are on the volume, mounted `nosuid,nodev`, and every session can write them.
+
+Claude Code's configuration is not among them: each session has its own at `/agentbox/claude`, on its own volume, which starts without plugins or settings. Plugins, hooks, skills and MCP servers come from [the repo the session starts from](#a-workspace). Sessions created by an agentbox up to 0.11 share the former one, `/var/lib/agentbox/claude`, until you remove them. A host that takes issues needs `agentbox host update devbox --runner` once, so that the sessions it starts get their own, too.
 
 A host can also hold your Claude token, as the Kubernetes Secret `claude-token`, which every session mounts read-only at `/agentbox/claude-token`; see [Claude Code with your token](#claude-code-with-your-token). With a [GitHub App](#github-with-your-github-app), sessions mount its current token at `/agentbox/github-token`, and an empty directory in place of `/var/lib/agentbox/gh`.
 
@@ -147,7 +148,7 @@ Good habits for a workspace repo:
 - **Ignore `projects/`** in its `.gitignore`. The cloned repos stay independent; `git add projects/` would turn them into gitlinks.
 - **Keep `setup.sh` idempotent**: guard each clone, as above, so a rebuild doesn't fail on what is already there.
 - **Install from lockfiles** (`--frozen-lockfile`, `npm ci`). With the shared pnpm store, a second session installs mostly from cache.
-- **Check in `.claude/settings.json`** with the plugins and marketplaces the sessions need, so every session starts with the same Claude Code setup.
+- **Check in `.claude/settings.json`** with the plugins and marketplaces the sessions need, and `.mcp.json` with their MCP servers. Each session starts without plugins or settings of its own, so it has only what the repo names, once you have answered that you trust it. That includes NoVibe, which a session started for an issue works with.
 - **Add a `CLAUDE.md`** that names the repos under `projects/` and what each is for.
 
 ## The CLI
@@ -244,10 +245,9 @@ For public repos, the organization has to let public repos use its runners: Sett
 
 ## Log in once
 
-The logins live on the host, not in the container, so the first session sets them up for every later one. A private workspace repo needs the GitHub login before its first session, as the host clones it: log in on the host once with `ssh -t devbox GH_CONFIG_DIR=/var/lib/agentbox/gh gh auth login`.
+The logins live on the host, not in the container, so the first session sets them up for every later one. Claude Code gets its login with [your token](#claude-code-with-your-token) instead. A private workspace repo needs the GitHub login before its first session, as the host clones it: log in on the host once with `ssh -t devbox GH_CONFIG_DIR=/var/lib/agentbox/gh gh auth login`.
 
 ```bash
-claude                                   # log in to Claude Code
 gh auth login                            # log in to GitHub
 git config --global user.name  "Your Name"
 git config --global user.email "you@example.com"
@@ -265,7 +265,7 @@ agentbox host create devbox --provider hetzner   # a new host
 agentbox host update devbox                      # a host you already have, or a new token
 ```
 
-The CLI keeps the token as the Kubernetes Secret `claude-token` on the host, never in OpenTofu state or with Hetzner. The Feature's `claude` reads it at each start, ahead of a login in `/agentbox/claude`. It stays first on PATH in every shell, login shells such as tmux's included, so a Claude Code that updated itself still starts through it. `npm install -g` needs no `sudo` and no prefix of your own: it installs into `/usr/local/share/npm-global`, which `node` owns and every shell has on PATH, and that is where Claude Code updates itself too. A token given to a running host reaches its sessions within a minute or two; Claude Code started again there uses it. Sessions created by an agentbox up to 0.5 do not see it, and fail to rebuild their dev container with Feature 3.2: create them again.
+The CLI keeps the token as the Kubernetes Secret `claude-token` on the host, never in OpenTofu state or with Hetzner. The Feature's `claude` reads it at each start, ahead of a login in `/agentbox/claude`, which serves that session only. It stays first on PATH in every shell, login shells such as tmux's included, so a Claude Code that updated itself still starts through it. `npm install -g` needs no `sudo` and no prefix of your own: it installs into `/usr/local/share/npm-global`, which `node` owns and every shell has on PATH, and that is where Claude Code updates itself too. A token given to a running host reaches its sessions within a minute or two; Claude Code started again there uses it. Sessions created by an agentbox up to 0.5 do not see it, and fail to rebuild their dev container with Feature 3.2: create them again.
 
 ### GitHub with your GitHub App
 

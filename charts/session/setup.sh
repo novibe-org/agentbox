@@ -36,6 +36,12 @@ if [ ! -d "$workspace/.git" ]; then
     ' || true
   fi
 fi
+# A new session has no answers to the questions of Claude Code's first start, which would come before its login.
+claude_configuration=/var/lib/agentbox/claude
+if [ ! -f "$claude_configuration/.claude.json" ]; then
+  echo '{"hasCompletedOnboarding": true}' > "$claude_configuration/.claude.json"
+  chown 1000:1000 "$claude_configuration" "$claude_configuration/.claude.json"
+fi
 # A failed setup keeps the pod up with its reason, so it can be read instead of restarting.
 log=/workspaces/.$SESSION_ID-setup.log
 # Without a lockfile in the repo, writing one would leave the clone with uncommitted work.

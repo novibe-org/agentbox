@@ -59,7 +59,7 @@ model {
       technology 'Helm'
     }
     session = application 'Session' {
-      description 'One Sandbox per session, a Sysbox pod with its own volume, which clones the workspace repo and runs its dev container in its own Docker; one started for an issue hands it to Claude Code\'s NoVibe plugin.'
+      description 'One Sandbox per session, a Sysbox pod with its own volume for its workspace and its Claude configuration, which clones the workspace repo and runs its dev container in its own Docker; one started for an issue hands it to Claude Code\'s NoVibe plugin.'
       technology 'Agent Sandbox, Sysbox, Dev Container CLI, Docker, sshd'
     }
     claudeToken = store 'Claude token' {
@@ -172,7 +172,7 @@ model {
     sessionChart -> sessionImage 'runs each session pod from, pinned by the digest of the CLI\'s release'
     session -> standardImage 'runs the dev container from, for a workspace that names it or an issue\'s repo that has none, building nothing'
     standardImage -> feature 'is built with, beside the Features of Claude Code and the GitHub CLI'
-    feature -> claudeToken 'has Claude Code read at each start, ahead of the login in the shared Claude directory'
+    feature -> claudeToken 'has Claude Code read at each start'
   }
 
   developer -> agentbox.cli 'creates hosts and sessions with'
@@ -188,7 +188,7 @@ model {
   agentbox.session -> github 'pulls the session image and the standard dev container from' {
     technology 'ghcr.io, public, without credentials'
   }
-  agentbox.session -> github 'clones the workspace repo and its repos from, and pushes to' {
+  agentbox.session -> github 'clones the workspace repo, its repos and the plugins they name from, and pushes to' {
     technology 'HTTPS; the workspace repo without a login on a host with a GitHub App, everything else with the GitHub App token or the shared GitHub login if there is one'
   }
   agentbox.session -> github 'comments on the issue it was started for on' {

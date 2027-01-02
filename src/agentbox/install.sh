@@ -107,6 +107,8 @@ if [ -s /agentbox/claude-token/token ]; then
   CLAUDE_CODE_OAUTH_TOKEN=$(cat /agentbox/claude-token/token)
   export CLAUDE_CODE_OAUTH_TOKEN
 fi
+# A new session has none of the plugins its repo names: without this Claude Code starts without them.
+export CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1
 IFS=:
 for dir in $PATH; do
   [ "$dir" != /usr/local/share/agentbox/bin ] && [ -x "$dir/claude" ] && exec "$dir/claude" "$@"

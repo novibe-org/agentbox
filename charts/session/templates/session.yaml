@@ -1,4 +1,4 @@
-{{- $shared := list "claude" "gh" "git" "pnpm-store" }}
+{{- $shared := list "gh" "git" "pnpm-store" }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -58,6 +58,7 @@ spec:
           volumeMounts:
             - {name: setup, mountPath: /agentbox}
             - {name: workspace, mountPath: /workspaces}
+            - {name: workspace, mountPath: /var/lib/agentbox/claude, subPath: .claude-configuration}
             - {name: claude-token, mountPath: /var/lib/agentbox/claude-token, readOnly: true}
             - {name: github-token, mountPath: /var/lib/agentbox/github-token, readOnly: true}
             {{- range $shared }}

@@ -3,7 +3,8 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { startGitHub } from './github.mjs'
+import { apiUrl, startGitHub } from './github.mjs'
+import { novibeHook } from './hooks.mjs'
 
 setDefaultTimeout(20 * 60 * 1000)
 
@@ -37,6 +38,11 @@ BeforeAll(() => {
 
   repository('acme/app', { 'README.md': '# acme app\n' })
   repository('acme/billing', { 'README.md': '# acme billing\n' })
+  repository('acme/plugins', {
+    '.claude-plugin/marketplace.json': JSON.stringify({ name: 'acme-plugins', owner: { name: 'acme' }, plugins: [{ name: 'novibe', source: './novibe' }] }),
+    'novibe/.claude-plugin/plugin.json': JSON.stringify({ name: 'novibe', version: '1.0.0' }),
+    'novibe/hooks/hooks.json': JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: novibeHook }] }] } }),
+  })
   repository(standardImage ? 'acme/features-workspace' : 'acme/workspace', {
     '.devcontainer/devcontainer.json': JSON.stringify(
       {
@@ -56,6 +62,13 @@ BeforeAll(() => {
       '.devcontainer/devcontainer.json': JSON.stringify({ image: standardImage, postCreateCommand: 'bash .devcontainer/setup.sh' }, null, 2),
       '.devcontainer/setup.sh': `[ -d projects/app/.git ] || git clone -q "$(git remote get-url origin | sed 's|/[^/]*\\.git$|/app.git|')" projects/app\n`,
       '.gitignore': 'projects/\n',
+    })
+    repository('acme/novibe-workspace', {
+      '.devcontainer/devcontainer.json': JSON.stringify({ image: standardImage }),
+      '.claude/settings.json': JSON.stringify({
+        extraKnownMarketplaces: { 'acme-plugins': { source: { source: 'git', url: `${apiUrl(runner)}/acme/plugins.git` } } },
+        enabledPlugins: { 'novibe@acme-plugins': true },
+      }),
     })
   }
   if (!cloud) github = startGitHub(runner, join(fixtures, 'tree'))
@@ -96,7 +109,7 @@ function reset() {
     spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'externalsecret,githubaccesstoken', '--all', '--wait=true'], { stdio: 'ignore' })
     execFileSync('sudo', ['k3s', 'kubectl', 'delete', 'pod,pvc,configmap,secret', '--all', '--wait=true'], { stdio: 'ignore' })
   }
-  spawnSync('sudo', ['rm', '-f', '/var/lib/agentbox/claude/.credentials.json', '/var/lib/agentbox/gh/hosts.yml', '/var/lib/agentbox/git/config'])
+  spawnSync('sudo', ['rm', '-f', '/var/lib/agentbox/gh/hosts.yml', '/var/lib/agentbox/git/config'])
   github?.reset()
   rmSync(testHosts, { force: true })
   rmSync(join(home, '.agentbox'), { recursive: true, force: true })
@@ -143,6 +156,7 @@ class World {
     this.app = `${origin(runner)}/acme/app.git`
     this.standardWorkspace = standardImage && this.workspace
     this.featuresWorkspace = standardImage ? `${origin(runner)}/acme/features-workspace.git` : this.workspace
+    this.novibeWorkspace = standardImage && `${origin(runner)}/acme/novibe-workspace.git`
     this.cloud = cloud
     this.unblock = []
     this.sessionImage = sessionImage

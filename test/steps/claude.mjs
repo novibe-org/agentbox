@@ -3,16 +3,6 @@ import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 const token = 'sk-ant-oat01-agentbox-test-token'
-const credentials = JSON.stringify({
-  claudeAiOauth: {
-    accessToken: 'sk-ant-oat01-agentbox-test-login',
-    refreshToken: 'sk-ant-ort01-agentbox-test-login',
-    expiresAt: Date.now() + 365 * 24 * 3600 * 1000,
-    scopes: ['user:inference', 'user:profile', 'user:sessions:claude_code'],
-    subscriptionType: 'max',
-  },
-})
-
 function succeeded(result) {
   assert.equal(result.status, 0, `agentbox failed:\n${result.stdout}\n${result.stderr}`)
 }
@@ -49,17 +39,7 @@ Given('the developer has host {string} without a Claude token, with session {str
   assert.equal(authStatus(this, session).loggedIn, false)
 })
 
-Given('the developer has logged in to Claude Code in session {string} on {string}', function (session, host) {
-  succeeded(this.agentbox('new', session, this.workspace, '--host', host))
-  const login = this.ssh(`${session}.agentbox`, `umask 077 && cat > "/agentbox/claude/.credentials.json" <<'JSON'\n${credentials}\nJSON`)
-  assert.equal(login.status, 0, login.stderr)
-})
-
 When('session {string} is started on {string} from {string}', function (session, host, _workspace) {
-  this.agentbox('new', session, this.workspace, '--host', host)
-})
-
-When('session {string} is started on {string}', function (session, host) {
   this.agentbox('new', session, this.workspace, '--host', host)
 })
 
@@ -82,11 +62,4 @@ Then('session {string} started on {string} afterwards runs Claude Code without a
 Then('Claude Code started again in {string} runs without a login', async function (session) {
   for (let check = 0; check < 36 && authStatus(this, session).authMethod !== 'oauth_token'; check++) await sleep(5000)
   runsOnToken(this, session)
-})
-
-Then('Claude Code in {string} runs without a login', function (session) {
-  succeeded(this.result)
-  const status = authStatus(this, session)
-  assert.equal(status.loggedIn, true, JSON.stringify(status))
-  assert.equal(status.authMethod, 'claude.ai', JSON.stringify(status))
 })

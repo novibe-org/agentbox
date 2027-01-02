@@ -14,9 +14,3 @@ Feature: Claude login
     When the developer gives "devbox" their Claude token
     Then session "add-search" started on "devbox" afterwards runs Claude Code without a login
     And Claude Code started again in "fix-login" runs without a login
-
-  Scenario: On a host without a Claude token, one login by hand serves every session
-    Given the developer has host "devbox" without a Claude token
-    And the developer has logged in to Claude Code in session "fix-login" on "devbox"
-    When session "add-search" is started on "devbox"
-    Then Claude Code in "add-search" runs without a login

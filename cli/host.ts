@@ -7,7 +7,7 @@ import { fail, onPath, run, succeeds } from '../lib/process.ts'
 import { fetchKubeconfig, withCluster } from './cluster.ts'
 import { giveGitHubApp, githubApp } from './github.ts'
 import { hosts } from './paths.ts'
-import { giveRunner } from './runner.ts'
+import { giveRunner, isRunnerOutdated } from './runner.ts'
 import { writeSshConfig } from './ssh.ts'
 
 export const providers = ['hetzner']
@@ -170,7 +170,12 @@ export async function updateHost(name: string, { tailnet = false, runner = false
   if (!existsSync(join(d, 'kubeconfig'))) fail(`${name} is too old to run sessions: it was created by an agentbox before 0.5, so create it again`)
   await giveClaudeToken(name)
   if (runner) await giveRunner(name)
-  if (!tailnet) return console.log(`${name} is up to date`)
+  const runnerIsOutdated = await withCluster(name, async (cluster) => isRunnerOutdated(cluster))
+  if (runnerIsOutdated) console.error(`${name} still takes issues the way another agentbox version set it up: agentbox host update ${name} --runner`)
+  if (!tailnet) {
+    if (!runnerIsOutdated) console.log(`${name} is up to date`)
+    return
+  }
   requireTailnetAccess()
   if (readFileSync(join(d, 'main.tf'), 'utf8').includes('module "tailnet"')) return console.log(`${name} is on your tailnet`)
 

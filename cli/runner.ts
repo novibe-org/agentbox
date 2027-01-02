@@ -165,6 +165,15 @@ async function installedRepositories(cluster: Cluster): Promise<Repository[]> {
   }
 }
 
+const versionLabel = 'agentbox.version'
+
+export function isRunnerOutdated(cluster: Cluster): boolean {
+  const found = cluster.run('kubectl', ['get', 'configmap', templateName, '--ignore-not-found', '-o', 'json'])
+  if (!found) return false
+  const { metadata } = JSON.parse(found) as { metadata: { labels?: Record<string, string> } }
+  return metadata.labels?.[versionLabel] !== version
+}
+
 export async function giveRunner(host: string): Promise<void> {
   if (!hasGitHubApp(host)) fail(`${host} has no GitHub App, which it needs to take issues: create a host with GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY set`)
   const login = developerLogin()
@@ -184,7 +193,7 @@ export async function giveRunner(host: string): Promise<void> {
     const install = (release: string, chart: string, namespace: string, values: object) =>
       cluster.run('helm', ['upgrade', '--install', release, `${charts}/${chart}`, '--namespace', namespace, '--wait', '--timeout', '5m', '-f', '-'], JSON.stringify(values))
     const session = sessionTemplate(cluster, sessionValues, github, api)
-    const template = { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: templateName }, data: { [templateKey]: JSON.stringify(session) } }
+    const template = { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: templateName, labels: { [versionLabel]: version } }, data: { [templateKey]: JSON.stringify(session) } }
     const namespaces = [runnerControllerNamespace, runnerNamespace].map((name) => ({ apiVersion: 'v1', kind: 'Namespace', metadata: { name } }))
     cluster.run('kubectl', ['apply', '--server-side', '--force-conflicts', '--field-manager=agentbox', '-f', '-'], JSON.stringify({ apiVersion: 'v1', kind: 'List', items: [...namespaces, runnerNetwork(cluster), template] }))
     cluster.run('kubectl', ['delete', ...formerRules, '--ignore-not-found'])
