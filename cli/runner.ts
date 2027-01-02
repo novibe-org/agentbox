@@ -167,7 +167,7 @@ async function installedRepositories(cluster: Cluster): Promise<Repository[]> {
 
 const versionLabel = 'agentbox.version'
 
-export function hasOutdatedSessionTemplate(cluster: Cluster): boolean {
+export function isRunnerOutdated(cluster: Cluster): boolean {
   const found = cluster.run('kubectl', ['get', 'configmap', templateName, '--ignore-not-found', '-o', 'json'])
   if (!found) return false
   const { metadata } = JSON.parse(found) as { metadata: { labels?: Record<string, string> } }
