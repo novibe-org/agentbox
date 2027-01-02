@@ -15,13 +15,13 @@ Feature: Start on an issue
     And "acme/app" has issue 12 "Export orders as CSV"
     When "dev-42" puts the label "novibe" on issue 12
     Then within a minute "acme-agent" comments on issue 12 that NoVibe has started in session "app-12"
-    And session "app-12" opens on "devbox" with issue 12 given to NoVibe
+    And session "app-12" opens on "devbox" in NoVibe's conversation about issue 12
 
   Scenario: NoVibe starts on an issue although the host restarts right after the label
     Given developer "dev-42" has host "devbox", which takes issues from "acme"
     And "dev-42" put the label "novibe" on issue 12 "Export orders as CSV" of "acme/app"
     When "devbox" restarts before it has started session "app-12"
-    Then session "app-12" opens on "devbox" with issue 12 given to NoVibe
+    Then session "app-12" opens on "devbox" in NoVibe's conversation about issue 12
     And issue 12 has one comment by "acme-agent" that NoVibe has started
 
   Scenario Outline: An issue someone else labels does not start on the developer's host
