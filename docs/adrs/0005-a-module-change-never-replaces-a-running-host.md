@@ -1,5 +1,5 @@
 ---
-status: accepted, amended by ADR 0006
+status: accepted
 date: 2026-10-23
 decision-makers: Stefan Stührmann
 ---
@@ -25,6 +25,8 @@ A host's server gets the Hetzner module's cloud-init as its user data, and Hetzn
 ## Decision Outcome
 
 Chosen option: "cloud-init runs at the first boot only; later changes reach a host through agentboxd", because it is the only option that never stops a session: the Hetzner module ignores changes to the server's user data, and a change a running host needs is a call on agentboxd's API, as ADR 0003 has the host do its own work.
+
+ADR 0006 amends this: later changes reach a host through OpenTofu, as agentboxd is gone.
 
 It shaped the view `containers`.
 

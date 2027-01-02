@@ -13,8 +13,11 @@
   },
   "devDependencies": {
     "@cucumber/cucumber": "13.2.1",
+    "@novibe-org/gherkin-lint-plus": "1.1.1",
     "@types/bun": "1.4.2",
     "bun": "1.4.4",
+    "likec4": "1.62.0",
+    "madr-lint": "0.4.2",
     "typescript": "7.0.2"
   }
 }

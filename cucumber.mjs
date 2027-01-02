@@ -1,8 +1,8 @@
 const spec = {
   paths: ['features/**/*.feature'],
-  import: ['features/**/*.mjs'],
+  import: ['test/support/**/*.mjs', 'test/steps/**/*.mjs'],
   tags: 'not @backlog',
-  format: ['progress'],
+  format: ['progress', 'message:test/results/messages.ndjson'],
 }
 
 export default spec
