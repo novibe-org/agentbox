@@ -25,6 +25,10 @@ model {
     description 'Hosts the workspace repo, the repos it clones, and agentbox\'s releases and images.'
   }
 
+  iterm2 = external 'iTerm2' {
+    description 'The developer\'s terminal app, which shows a session\'s status on its tab.'
+  }
+
   agentbox = system 'agentbox' {
     description 'Session hosts and one container per coding-agent session.'
 
@@ -174,6 +178,9 @@ model {
   developer -> github 'labels issues on'
   agentbox.feature -> github 'has git\'s credential helper look up the repos the GitHub App is installed on' {
     technology 'GitHub REST API, with the GitHub App token'
+  }
+  agentbox.feature -> iterm2 'has Claude Code report the session\'s status to' {
+    technology 'Claude Code hooks in its managed settings, which print the escape code OSC 21337 to the terminal of their tmux pane; one way, without iTerm2\'s API'
   }
   agentbox.cli -> github 'finds the GitHub App\'s installation and bot account, and the co-author\'s account, on' {
     technology 'GitHub REST API'
