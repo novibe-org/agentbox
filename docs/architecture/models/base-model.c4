@@ -78,6 +78,18 @@ model {
       description 'A session of the host as the session chart renders it, without the issue it is for.'
       technology 'Kubernetes ConfigMap issue-session'
     }
+    issue = store 'Issue' {
+      description 'A GitHub issue the host owner labelled: its link, title and text, and whether its session was started.'
+      technology 'Kubernetes custom resource Issue'
+    }
+    controller = application 'Controller' {
+      description 'Does on the host what its issues call for, one per host.'
+      technology 'Go, Kubebuilder; OCI image on ghcr.io, built with each CLI release'
+    }
+    controllerChart = library 'Controller chart' {
+      description 'Helm chart for the controller, its rights and the definitions of its resources.'
+      technology 'Helm'
+    }
     issueRunner = application 'Issue runner' {
       description 'The host\'s self-hosted GitHub Actions runner for the organization, a pod per job, holding neither the Claude token nor any right on the host.'
       technology 'Actions Runner Controller, runner scale set, a NetworkPolicy that leaves it only the internet and the Kubernetes API'
@@ -134,9 +146,22 @@ model {
     issueRunner -> githubAppKey 'has its controller, not its job pods, register it with GitHub with, from a copy the host keeps beside the runners'
     issueRunner -> issueWorkflow 'runs'
     cli -> sessionTemplate 'renders the session chart into, with the developer\'s public key and co-author'
-    issueWorkflow -> sessionTemplate 'reads, and puts the issue in'
-    issueWorkflow -> session 'starts' {
-      technology 'The host\'s Kubernetes API, with the job\'s OpenID Connect token from GitHub'
+    issueWorkflow -> issue 'creates' {
+      technology 'The host\'s Kubernetes API, with the job\'s OpenID Connect token from GitHub, as an identity that may do nothing else'
+    }
+    cli -> controllerChart 'installs on a host that takes issues' {
+      technology 'Helm, over the SSH tunnel'
+    }
+    controllerChart -> controller 'runs, pinned by the digest of the CLI\'s release'
+    controller -> issue 'watches, and records what it did for it in' {
+      technology 'Kubernetes watch'
+    }
+    controller -> sessionTemplate 'reads, and puts the issue in'
+    controller -> session 'starts' {
+      technology 'The host\'s Kubernetes API'
+    }
+    cli -> issue 'deletes, and its session with it' {
+      technology 'kubectl, over the SSH tunnel'
     }
     session -> feature 'is built with, and gives the co-author that its git commit adds to'
     feature -> githubToken 'has git and the GitHub CLI read at each use'
