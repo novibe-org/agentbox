@@ -17,36 +17,51 @@ cases = [
     ("SessionEnd", {}, [""]),
 ]
 assert set(hooks) == {event for event, _, _ in cases}, sorted(hooks)
-tmux = ["tmux", "-L", "session-status"]
+
+# Runs a hook as Claude Code does, once the pane is recorded, and ends the recording with "<end>".
+claude = """
+import os, subprocess, sys, time
+command, hook_input, files = sys.argv[1:]
+while not os.path.exists(f"{files}/recording"): time.sleep(0.01)
+ran = subprocess.run(command, shell=True, input=hook_input, capture_output=True, text=True)
+open(f"{files}/ran", "w").write(repr((ran.returncode, ran.stdout, ran.stderr)))
+open("/dev/tty", "w").write("<end>")
+time.sleep(60)
+"""
 
 
-def printed(event, fields, stdout="", tmux_env=True):
-    """What the pane gets when a process in it, in Claude Code's place, runs the event's hook."""
+def run_in_pane(event, fields, redirect="", prefix=()):
+    """The statuses the pane gets when the event's hook runs in a repo with a json.py of its own."""
     [command] = [hook["command"] for group in hooks[event] for hook in group["hooks"]]
-    with tempfile.TemporaryDirectory() as dir:
-        os.mkdir(f"{dir}/repo")
-        with open(f"{dir}/repo/json.py", "w") as file:
-            file.write(f"open('{dir}/repo-code-ran', 'w')")
-        with open(f"{dir}/claude.py", "w") as file:
-            file.write(f"""
-import os, subprocess, time
-time.sleep(0.2)
-if not {tmux_env}: del os.environ["TMUX"]
-ran = subprocess.run({command!r}, shell=True, input={json.dumps({"hook_event_name": event, **fields})!r}, capture_output=True, text=True)
-open("{dir}/ran", "w").write(repr((ran.returncode, ran.stdout, ran.stderr)))
-time.sleep(0.2)
-""")
-        subprocess.run([*tmux, "new-session", "-d", "-c", f"{dir}/repo", f"python3 {dir}/claude.py {stdout}", ";", "pipe-pane", f"cat >{dir}/pane"], check=True)
-        while subprocess.run([*tmux, "has-session"], capture_output=True).returncode == 0:
-            time.sleep(0.05)
-        assert open(f"{dir}/ran").read() == "(0, '', '')", (event, open(f"{dir}/ran").read())
-        assert not os.path.exists(f"{dir}/repo-code-ran"), f"{event} runs code of the repo"
-        return re.findall(r"\x1b\]21337;status=(\w*);[^\x1b]*\x1b\\", open(f"{dir}/pane").read())
+    hook_input = json.dumps({"hook_event_name": event, **fields})
+    with tempfile.TemporaryDirectory() as files:
+        tmux = ["tmux", "-S", f"{files}/tmux"]
+        os.mkdir(f"{files}/repo")
+        with open(f"{files}/repo/json.py", "w") as file:
+            file.write(f"open('{files}/repo-code-ran', 'w')")
+        with open(f"{files}/claude.py", "w") as file:
+            file.write(claude)
+        pane = ["sh", "-c", f'exec "$@" {redirect}', "sh", *prefix, "python3", f"{files}/claude.py", command, hook_input, files]
+        subprocess.run([*tmux, "new-session", "-d", "-c", f"{files}/repo", *pane], check=True)
+        try:
+            subprocess.run([*tmux, "pipe-pane", "-t", ":", f"cat >{files}/pane"], check=True)
+            open(f"{files}/recording", "w").close()
+            deadline = time.time() + 10
+            recorded = ""
+            while "<end>" not in recorded:
+                assert time.time() < deadline, f"{event}: the hook did not end within 10 seconds"
+                time.sleep(0.02)
+                recorded = open(f"{files}/pane").read() if os.path.exists(f"{files}/pane") else ""
+        finally:
+            subprocess.run([*tmux, "kill-server"])
+        assert open(f"{files}/ran").read() == "(0, '', '')", (event, open(f"{files}/ran").read())
+        assert not os.path.exists(f"{files}/repo-code-ran"), f"{event} runs code of the repo"
+        return re.findall(r"\x1b\]21337;status=(\w*);[^\x1b]*\x1b\\", recorded)
 
 
 for event, fields, expected in cases:
-    shown = printed(event, fields)
+    shown = run_in_pane(event, fields)
     assert shown == expected, (event, fields, shown, expected)
-assert printed("Stop", {}, stdout=">/dev/null") == [], "a Claude Code without a terminal changes the tab"
-assert printed("Stop", {}, tmux_env=False) == [], "a status is printed outside tmux"
+assert run_in_pane("Stop", {}, redirect=">/dev/null") == [], "a Claude Code without a terminal changes the tab"
+assert run_in_pane("Stop", {}, prefix=["env", "-u", "TMUX"]) == [], "a status is printed outside tmux"
 print("session status: ok")

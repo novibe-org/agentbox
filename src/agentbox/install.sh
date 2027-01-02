@@ -45,7 +45,7 @@ cat > /etc/claude-code/managed-settings.d/agentbox.json <<'JSON'
   "hooks": {
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "exec /usr/local/share/agentbox/session-status working" }] }],
     "PermissionRequest": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "exec /usr/local/share/agentbox/session-status waiting" }] }],
-    "PostToolBatch": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "exec /usr/local/share/agentbox/session-status working main-agent" }] }],
+    "PostToolBatch": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "exec /usr/local/share/agentbox/session-status working --main-agent-only" }] }],
     "Elicitation": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "exec /usr/local/share/agentbox/session-status waiting" }] }],
     "ElicitationResult": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "exec /usr/local/share/agentbox/session-status working" }] }],
     "Stop": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "exec /usr/local/share/agentbox/session-status done" }] }],
@@ -196,21 +196,25 @@ printf 'username=x-access-token\npassword=%s\n' "$token"
 SH
 cat > /usr/local/share/agentbox/session-status <<'SH'
 #!/bin/sh
-# Prints iTerm2's session status. Claude Code gives its hooks no terminal, so it goes to Claude Code's own.
+# Prints iTerm2's session status. Claude Code gives its hooks no terminal, so it goes to Claude Code's own:
+# the hooks exec this script, which makes Claude Code its parent.
 [ -n "$TMUX" ] || exit 0
 terminal=$(readlink "/proc/$PPID/fd/1")
 case $terminal in /dev/pts/*) ;; *) exit 0 ;; esac
-# A subagent's tools finish while another agent may still be waiting for the developer.
-if [ "$2" = main-agent ]; then
-  python3 -I -c 'import json, sys; sys.exit("agent_id" in json.load(sys.stdin))' 2>/dev/null || exit 0
-fi
-case $1 in
-  working) status=working color=#ff9500 ;;
-  waiting) status=waiting color=#007aff ;;
-  done) status=done color=#34c759 ;;
-  error) status=error color=#ff3b30 ;;
-  *) status= color= ;;
+status=$1
+case $status in
+  working) color=#ff9500 ;;
+  waiting) color=#007aff ;;
+  done) color=#34c759 ;;
+  error) color=#ff3b30 ;;
+  none) status= color= ;;
+  *) echo "session-status: unknown status $status" >&2; exit 1 ;;
 esac
+# A subagent's tools finish while another agent may still be waiting for the developer.
+if [ "$2" = --main-agent-only ]; then
+  python3 -I -c 'import json, sys; sys.exit(3 if "agent_id" in json.load(sys.stdin) else 0)' 2>/dev/null
+  [ $? != 3 ] || exit 0
+fi
 { printf '\033]21337;status=%s;indicator=%s;status-color=%s\033\\' "$status" "$color" "$color" >"$terminal"; } 2>/dev/null
 exit 0
 SH
