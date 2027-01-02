@@ -1,0 +1,58 @@
+# What a job of the issue workflow may do: create issues, of the repo GitHub signed the job for.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agentbox-issue-workflow
+  namespace: default
+rules:
+  - apiGroups: [agentbox.novibe.org]
+    resources: [issues]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentbox-issue-workflow
+  namespace: default
+  # Last, as Helm creates the policy that limits this right after all else.
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agentbox-issue-workflow
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: {{ required "issueWorkflow.user is required" .Values.issueWorkflow.user | quote }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agentbox-issue-workflow
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [agentbox.novibe.org]
+        apiVersions: ["*"]
+        operations: [CREATE]
+        resources: [issues]
+  matchConditions:
+    - name: issue-workflow
+      expression: request.userInfo.username == {{ .Values.issueWorkflow.user | squote }}
+  validations:
+    - expression: >-
+        object.spec.url.startsWith({{ printf "%s/" .Values.github | toJson }} +
+        request.userInfo.extra['{{ required "issueWorkflow.repositoryClaim is required" .Values.issueWorkflow.repositoryClaim }}'][0] + '/issues/')
+      message: the issue is not of the repo GitHub signed the job for
+    - expression: "!has(object.metadata.finalizers) && !has(object.metadata.ownerReferences)"
+      message: a job does not decide when the issue is deleted
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agentbox-issue-workflow
+spec:
+  policyName: agentbox-issue-workflow
+  validationActions: [Deny]

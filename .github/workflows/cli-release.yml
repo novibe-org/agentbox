@@ -3,10 +3,10 @@ name: cli release
 on:
   push:
     branches: [main]
-    paths: [cli/**, chart/**, lib/**, modules/**, images/session/**, package.json, package-lock.json, .github/workflows/cli-release.yml]
+    paths: [cli/**, charts/**, lib/**, modules/**, images/session/**, images/controller/**, api/**, cmd/**, internal/**, go.mod, go.sum, package.json, package-lock.json, .github/workflows/cli-release.yml]
 
 jobs:
-  session-image:
+  images:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -14,7 +14,8 @@ jobs:
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       new: ${{ steps.version.outputs.new }}
-      image: ${{ steps.image.outputs.image }}
+      session: ${{ steps.session.outputs.image }}
+      controller: ${{ steps.controller.outputs.image }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,21 +25,32 @@ jobs:
           tag=v$(jq -r .version package.json)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null || echo "new=true" >> "$GITHUB_OUTPUT"
-      - id: image
+      - if: steps.version.outputs.new == 'true'
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - id: session
         if: steps.version.outputs.new == 'true'
         run: |
           image=ghcr.io/novibe-org/agentbox/session
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker build -t "$image:${TAG#v}" images/session
           docker push "$image:${TAG#v}"
           echo "image=$(docker inspect --format '{{index .RepoDigests 0}}' "$image:${TAG#v}")" >> "$GITHUB_OUTPUT"
         env:
           TAG: ${{ steps.version.outputs.tag }}
-          GH_TOKEN: ${{ github.token }}
+      - id: controller
+        if: steps.version.outputs.new == 'true'
+        run: |
+          image=ghcr.io/novibe-org/agentbox/controller
+          docker build -t "$image:${TAG#v}" -f images/controller/Dockerfile .
+          docker push "$image:${TAG#v}"
+          echo "image=$(docker inspect --format '{{index .RepoDigests 0}}' "$image:${TAG#v}")" >> "$GITHUB_OUTPUT"
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
 
   release:
-    needs: session-image
-    if: needs.session-image.outputs.new == 'true'
+    needs: images
+    if: needs.images.outputs.new == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -52,9 +64,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: |
-          perl -pi -e 's|^image: .*|image: $ENV{IMAGE}|' chart/values.yaml
+          charts/pin-images
         env:
-          IMAGE: ${{ needs.session-image.outputs.image }}
+          SESSION: ${{ needs.images.outputs.session }}
+          CONTROLLER: ${{ needs.images.outputs.controller }}
       - run: |
           for target in darwin-arm64 darwin-x64 linux-x64; do
             npx bun build cli/main.ts --compile --target="bun-$target" --outfile "dist/agentbox-$target"
@@ -71,7 +84,7 @@ jobs:
           SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
       - run: gh release create "$TAG" dist/agentbox-* --target "$GITHUB_SHA" --title "$TAG" --generate-notes
         env:
-          TAG: ${{ needs.session-image.outputs.tag }}
+          TAG: ${{ needs.images.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
       - run: |
           key=$RUNNER_TEMP/tap_key
@@ -123,11 +136,11 @@ jobs:
           git commit -am "agentbox $version"
           git push
         env:
-          TAG: ${{ needs.session-image.outputs.tag }}
+          TAG: ${{ needs.images.outputs.tag }}
           DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
 
-  pin-session-image:
-    needs: [session-image, release]
+  pin-images:
+    needs: [images, release]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -135,16 +148,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          branch=session-image-$TAG
-          perl -pi -e 's|^image: .*|image: $ENV{IMAGE}|' chart/values.yaml
+          branch=images-$TAG
+          charts/pin-images
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
-          git commit -am "Build with the session image of $TAG"
+          git commit -am "Build with the images of $TAG"
           git push origin "$branch"
-          gh pr create --base main --head "$branch" --title "Build with the session image of $TAG" \
-            --body "Pins chart/values.yaml to the session image released with $TAG, $IMAGE, so builds between releases start it."
+          gh pr create --base main --head "$branch" --title "Build with the images of $TAG" \
+            --body "Pins the charts to the session and the controller image released with $TAG, so builds between releases run them."
         env:
-          TAG: ${{ needs.session-image.outputs.tag }}
-          IMAGE: ${{ needs.session-image.outputs.image }}
+          TAG: ${{ needs.images.outputs.tag }}
+          SESSION: ${{ needs.images.outputs.session }}
+          CONTROLLER: ${{ needs.images.outputs.controller }}
           GH_TOKEN: ${{ github.token }}

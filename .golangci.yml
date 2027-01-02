@@ -1,0 +1,11 @@
+version: "2"
+linters:
+  default: none
+  enable: [copyloopvar, errcheck, goconst, gocyclo, govet, ineffassign, misspell, modernize, nakedret, prealloc, revive, staticcheck, unconvert, unparam, unused]
+  settings:
+    revive:
+      rules:
+        - name: comment-spacings
+        - name: import-shadowing
+formatters:
+  enable: [gofmt, goimports]

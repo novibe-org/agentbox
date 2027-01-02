@@ -1,0 +1,9 @@
+# The controller's image, by digest; each CLI release sets its own
+image: ""
+# Where the issues are
+github: https://github.com
+# The identity the host's Kubernetes API gives a job of the issue workflow; the CLI sets both
+issueWorkflow:
+  user: ""
+  # Extra of that identity that holds the job's repo, as owner/name
+  repositoryClaim: ""

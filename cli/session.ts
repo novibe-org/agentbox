@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from 'node:path'
 import { hostName, sessionId } from '../lib/names.ts'
 import { Exit, exec, fail, run } from '../lib/process.ts'
-import { awaitSetup, discardSession, installSession, listSessionsOn, removeSessionFrom } from './chart.ts'
-import { withCluster } from './cluster.ts'
+import { awaitSetup, discardSession, hasSession, installSession, isRemovable, listSessionsOn, removeSessionFrom } from './chart.ts'
+import { withCluster, type Cluster } from './cluster.ts'
 import { coAuthor, hasGitHubApp } from './github.ts'
 import { home, hosts, sessions } from './paths.ts'
 import { writeSshConfig } from './ssh.ts'
@@ -27,15 +27,15 @@ export function repoSource(spec: string): { repository: string; branch?: string 
 }
 
 // A session started for an issue has no record here until the developer first asks for it.
-async function findSession(id: string): Promise<string | undefined> {
+async function findSession(id: string, isOn: (cluster: Cluster, id: string) => boolean): Promise<string | undefined> {
   const record = join(sessions, id)
   if (existsSync(record) || !existsSync(hosts)) return
   for (const host of readdirSync(hosts).filter(hasGitHubApp).sort()) {
-    const found = await withCluster(host, async (cluster) => listSessionsOn(cluster)).catch((error: unknown) => {
-      if (error instanceof Exit) return []
+    const found = await withCluster(host, async (cluster) => isOn(cluster, id)).catch((error: unknown) => {
+      if (error instanceof Exit) return false
       throw error
     })
-    if (found.some((session) => session.id === id)) return host
+    if (found) return host
   }
 }
 
@@ -102,7 +102,7 @@ export async function newSession(id: string, repo: string | undefined, host: str
 }
 
 export async function openExisting(id: string): Promise<never> {
-  const host = await findSession(sessionId(id))
+  const host = await findSession(sessionId(id), hasSession)
   if (host) {
     // The comment on the issue can be read before the dev container is built.
     console.log(`Waiting for ${id} on ${host} to be set up`)
@@ -135,7 +135,7 @@ export async function listSessions(): Promise<void> {
 }
 
 export async function removeSession(id: string): Promise<void> {
-  const m = (await findSession(sessionId(id))) ?? sessionHost(id)
+  const m = (await findSession(sessionId(id), isRemovable)) ?? sessionHost(id)
   const removed = await withCluster(m, async (cluster) => removeSessionFrom(cluster, id))
   if (removed.outcome === 'missing') fail(`${m} has no session ${id}`)
   if (removed.outcome === 'lost') fail(`Session ${id} has lost its container, so its work cannot be checked; its workspace stays on ${m}`)

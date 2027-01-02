@@ -1,0 +1,42 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agentbox-controller
+  namespace: default
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - configmaps
+  verbs:
+  - create
+  - get
+  - update
+- apiGroups:
+  - agentbox.novibe.org
+  resources:
+  - issues
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - agentbox.novibe.org
+  resources:
+  - issues/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - agentbox.novibe.org
+  resources:
+  - issues/status
+  verbs:
+  - patch
+- apiGroups:
+  - agents.x-k8s.io
+  resources:
+  - sandboxes
+  verbs:
+  - create
+  - get

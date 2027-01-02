@@ -1,6 +1,6 @@
 import { version } from '../package.json'
 import { fail, succeeds } from '../lib/process.ts'
-import { issuePlaceholders, sessionTemplate, type KubernetesObject } from './chart.ts'
+import { installController, sessionTemplate } from './chart.ts'
 import { withCluster, type Cluster } from './cluster.ts'
 import { api, coAuthor, developerLogin, get, hasGitHubApp } from './github.ts'
 import { publicKey } from './session.ts'
@@ -8,21 +8,21 @@ import { publicKey } from './session.ts'
 const github = process.env.GITHUB_SERVER_URL || 'https://github.com'
 
 const charts = 'oci://ghcr.io/actions/actions-runner-controller-charts'
-const controllerVersion = '0.15.1'
-const controllerChart = 'sha256:c2497a6dedaaa723322abfe9ea2f5a81b9b8fbb90b38e45d7835b6c7629a3aae'
-const controllerImage = 'sha256:4b51a20db717b194e2f3fa96cfe2ddcb21602811f79053c75fd1a383517b9f90'
+const runnerControllerVersion = '0.15.1'
+const runnerControllerChart = 'sha256:c2497a6dedaaa723322abfe9ea2f5a81b9b8fbb90b38e45d7835b6c7629a3aae'
+const runnerControllerImage = 'sha256:4b51a20db717b194e2f3fa96cfe2ddcb21602811f79053c75fd1a383517b9f90'
 const scaleSetChart = 'sha256:2ae7e43db61047aa3c4182e73c8f58ace35e796fa07d41b64fb3c39e81e1f365'
 const runnerImage = 'ghcr.io/actions/actions-runner:2.339.1@sha256:c42d2486c3e48af611257202bf1616cceaa916d5b56d5a1c84a5a138d206e84f'
 
-const controllerNamespace = 'arc-systems'
+const runnerControllerNamespace = 'arc-systems'
 const runnerNamespace = 'arc-runners'
-const controllerAccount = 'arc'
+const runnerControllerAccount = 'arc'
 
 // It sees the runners' namespace only, so not the sessions' Secrets.
-const controllerValues = {
-  fullnameOverride: controllerAccount,
-  image: { tag: `${controllerVersion}@${controllerImage}` },
-  serviceAccount: { name: controllerAccount },
+const runnerControllerValues = {
+  fullnameOverride: runnerControllerAccount,
+  image: { tag: `${runnerControllerVersion}@${runnerControllerImage}` },
+  serviceAccount: { name: runnerControllerAccount },
   flags: { watchSingleNamespace: runnerNamespace },
 }
 
@@ -93,81 +93,12 @@ k3s kubectl get secret github-app -o json | jq --arg installation "$installation
 }' | k3s kubectl apply --server-side --force-conflicts --field-manager=agentbox -f - >/dev/null
 `
 
-// A value as a CEL expression, with the issue's own values in place of the placeholders.
-function cel(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map((item) => `dyn(${cel(item)})`).join(', ')}]`
-  if (value && typeof value === 'object') return `{${Object.entries(value).map(([key, item]) => `${JSON.stringify(key)}: dyn(${cel(item)})`).join(', ')}}`
-  if (typeof value !== 'string') return JSON.stringify(value)
-  const { id, repository, number } = issuePlaceholders
-  const own: Record<string, string> = { [id]: 'variables.id', [repository]: 'variables.repository', [number]: 'variables.number' }
-  const parts = value.split(new RegExp(`(${Object.keys(own).join('|')})`)).filter(Boolean)
-  return parts.map((part) => own[part] ?? JSON.stringify(part)).join(' + ') || '""'
-}
+// Where internal/controller/issue_controller.go reads the session template.
+const templateName = 'issue-session'
+const templateKey = 'session.json'
 
-// Creating a pod is as good as being root on the host, so what the issue workflow creates has to be the
-// session template, for an issue of the repo that GitHub signed the job for.
-export function admission(template: KubernetesObject[]) {
-  const sandbox = template.find(({ kind }) => kind === 'Sandbox')?.spec as { podTemplate: unknown; volumeClaimTemplates: unknown }
-  const setup = template.find(({ kind }) => kind === 'ConfigMap')?.data?.['setup.sh']
-  const isSandbox = "object.kind == 'Sandbox'"
-  return [
-    {
-      apiVersion: 'admissionregistration.k8s.io/v1',
-      kind: 'ValidatingAdmissionPolicy',
-      metadata: { name: 'issue-workflow' },
-      spec: {
-        failurePolicy: 'Fail',
-        matchConstraints: {
-          resourceRules: [
-            { apiGroups: [''], apiVersions: ['*'], operations: ['CREATE'], resources: ['configmaps'] },
-            { apiGroups: ['agents.x-k8s.io'], apiVersions: ['*'], operations: ['CREATE'], resources: ['sandboxes'] },
-          ],
-        },
-        matchConditions: [{ name: 'issue-workflow', expression: `request.userInfo.username == '${issueWorkflow}'` }],
-        variables: [
-          { name: 'id', expression: 'object.metadata.name' },
-          { name: 'number', expression: "object.metadata.name.split('-')[size(object.metadata.name.split('-')) - 1]" },
-          { name: 'repository', expression: `request.userInfo.extra['${repositoryClaim}'][0]` },
-        ],
-        validations: [
-          { expression: `!(${isSandbox}) || object.spec.podTemplate == ${cel(sandbox.podTemplate)}`, message: "the pod is not the host's session template" },
-          { expression: `!(${isSandbox}) || object.spec.volumeClaimTemplates == ${cel(sandbox.volumeClaimTemplates)}`, message: "the volume is not the host's session template" },
-          {
-            expression: `${isSandbox} || (object.metadata.name.endsWith('-setup') && !has(object.binaryData) && object.data.all(file, file in ['setup.sh', 'issue.md']) && object.data['setup.sh'] == ${JSON.stringify(setup)})`,
-            message: "the setup is not the host's session template",
-          },
-        ],
-      },
-    },
-    {
-      apiVersion: 'admissionregistration.k8s.io/v1',
-      kind: 'ValidatingAdmissionPolicyBinding',
-      metadata: { name: 'issue-workflow' },
-      spec: { policyName: 'issue-workflow', validationActions: ['Deny'] },
-    },
-  ]
-}
-
-// All that the issue workflow may do: read the session template, and create a session from it.
-export const permissions = [
-  {
-    apiVersion: 'rbac.authorization.k8s.io/v1',
-    kind: 'Role',
-    metadata: { name: 'issue-workflow' },
-    rules: [
-      { apiGroups: [''], resources: ['configmaps'], resourceNames: ['issue-session'], verbs: ['get'] },
-      { apiGroups: [''], resources: ['configmaps'], verbs: ['create'] },
-      { apiGroups: ['agents.x-k8s.io'], resources: ['sandboxes'], verbs: ['create'] },
-    ],
-  },
-  {
-    apiVersion: 'rbac.authorization.k8s.io/v1',
-    kind: 'RoleBinding',
-    metadata: { name: 'issue-workflow' },
-    roleRef: { apiGroup: 'rbac.authorization.k8s.io', kind: 'Role', name: 'issue-workflow' },
-    subjects: [{ apiGroup: 'rbac.authorization.k8s.io', kind: 'User', name: issueWorkflow }],
-  },
-]
+// With these, an agentbox up to 0.11 let the issue workflow create sessions.
+const formerRules = ['rolebinding', 'role', 'validatingadmissionpolicybinding', 'validatingadmissionpolicy'].map((kind) => `${kind}/issue-workflow`)
 
 // A job can be someone else's, so it reaches the internet and the Kubernetes API, but not the sessions,
 // the host, its cloud provider's metadata or the tailnet.
@@ -200,7 +131,7 @@ const scaleSetValues = (host: string, owner: string, organization: string) => ({
   runnerScaleSetName: host,
   maxRunners: 2,
   scaleSetLabels: [`agentbox-${owner}`],
-  controllerServiceAccount: { namespace: controllerNamespace, name: controllerAccount },
+  controllerServiceAccount: { namespace: runnerControllerNamespace, name: runnerControllerAccount },
   template: {
     spec: {
       runtimeClassName: 'sysbox-runc',
@@ -253,11 +184,13 @@ export async function giveRunner(host: string): Promise<void> {
     const install = (release: string, chart: string, namespace: string, values: object) =>
       cluster.run('helm', ['upgrade', '--install', release, `${charts}/${chart}`, '--namespace', namespace, '--wait', '--timeout', '5m', '-f', '-'], JSON.stringify(values))
     const session = sessionTemplate(cluster, sessionValues, github, api)
-    const template = { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'issue-session' }, data: { 'session.json': JSON.stringify(session) } }
-    const namespaces = [controllerNamespace, runnerNamespace].map((name) => ({ apiVersion: 'v1', kind: 'Namespace', metadata: { name } }))
-    cluster.run('kubectl', ['apply', '--server-side', '--force-conflicts', '--field-manager=agentbox', '-f', '-'], JSON.stringify({ apiVersion: 'v1', kind: 'List', items: [...namespaces, runnerNetwork(cluster), ...admission(session), ...permissions, template] }))
+    const template = { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: templateName }, data: { [templateKey]: JSON.stringify(session) } }
+    const namespaces = [runnerControllerNamespace, runnerNamespace].map((name) => ({ apiVersion: 'v1', kind: 'Namespace', metadata: { name } }))
+    cluster.run('kubectl', ['apply', '--server-side', '--force-conflicts', '--field-manager=agentbox', '-f', '-'], JSON.stringify({ apiVersion: 'v1', kind: 'List', items: [...namespaces, runnerNetwork(cluster), template] }))
+    cluster.run('kubectl', ['delete', ...formerRules, '--ignore-not-found'])
+    installController(cluster, { github, issueWorkflow: { user: issueWorkflow, repositoryClaim } })
     if (!asRoot(copyAppKey)) fail(`${host} takes no issues: its runner did not get the key of its GitHub App`)
-    install('arc', `gha-runner-scale-set-controller@${controllerChart}`, controllerNamespace, controllerValues)
+    install('arc', `gha-runner-scale-set-controller@${runnerControllerChart}`, runnerControllerNamespace, runnerControllerValues)
     install(host, `gha-runner-scale-set@${scaleSetChart}`, runnerNamespace, scaleSetValues(host, owner.login, organization))
     const listening = ['wait', `autoscalingrunnerset/${host}`, '--namespace', runnerNamespace, '--for=jsonpath={.status.phase}=Running', '--timeout=3m']
     if (cluster.attempt('kubectl', listening).status !== 0) {

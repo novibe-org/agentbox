@@ -1,0 +1,7 @@
+#!/bin/sh
+# Has the charts run the images given in $SESSION and $CONTROLLER, by digest.
+set -eu
+cd "$(dirname "$0")"
+pin() { IMAGE=$2 perl -pi -e 's|^image: .*|image: $ENV{IMAGE}|' "$1/values.yaml"; }
+[ -z "${SESSION+set}" ] || pin session "${SESSION:?has no image}"
+[ -z "${CONTROLLER+set}" ] || pin controller "${CONTROLLER:?has no image}"

@@ -94,7 +94,7 @@ kubectl --kubeconfig ~/.agentbox/hosts/devbox/kubeconfig logs fix-login  # a ses
 helm --kubeconfig ~/.agentbox/hosts/devbox/kubeconfig list               # one release per session
 ```
 
-The session chart is part of the CLI, so a session is made by the chart of the agentbox that created it. Its pod runs the session image of that release, `ghcr.io/novibe-org/agentbox/session`, pinned by digest: Docker with git, the GitHub CLI, Node and the Dev Container CLI, built from [`images/session`](images/session). A build from this repo between releases starts the session image of the last release, whose digest `chart/values.yaml` holds; after each release the workflow opens a pull request that moves it on.
+The session chart is part of the CLI, so a session is made by the chart of the agentbox that created it. Its pod runs the session image of that release, `ghcr.io/novibe-org/agentbox/session`, pinned by digest: Docker with git, the GitHub CLI, Node and the Dev Container CLI, built from [`images/session`](images/session). A build from this repo between releases starts the session image of the last release, whose digest `charts/session/values.yaml` holds; after each release the workflow opens a pull request that moves it on.
 
 ## A workspace
 
@@ -211,7 +211,7 @@ The host needs a [GitHub App](#github-with-your-github-app) installed on an orga
 agentbox host update devbox --runner
 ```
 
-It installs GitHub's [Actions Runner Controller](https://github.com/actions/actions-runner-controller) on the host and registers it as a runner of the organization, and has the host's Kubernetes API start a session only for agentbox's own workflow, started by your label; see [ADR 0010](docs/adrs/0010-a-host-trusts-githubs-signed-job-identity-not-its-runner.md). Your GitHub name comes from `AGENTBOX_CO_AUTHOR`, or `github.user` in your git config; whoever it names can start sessions with your Claude token, and the command says who that is. The first time, this restarts the host's Kubernetes API; sessions keep running.
+It installs GitHub's [Actions Runner Controller](https://github.com/actions/actions-runner-controller) on the host and registers it as a runner of the organization, and has the host's Kubernetes API take an issue only from agentbox's own workflow, started by your label; see [ADR 0010](docs/adrs/0010-a-host-trusts-githubs-signed-job-identity-not-its-runner.md). A [controller](docs/adrs/0013-a-controller-in-go-on-each-host.md) on the host starts the session for it, also after a restart. Your GitHub name comes from `AGENTBOX_CO_AUTHOR`, or `github.user` in your git config; whoever it names can start sessions with your Claude token, and the command says who that is. The first time, this restarts the host's Kubernetes API; sessions keep running.
 
 In each repo, create the label `novibe` and add this workflow on the default branch, with the version of agentbox that updated the host:
 
