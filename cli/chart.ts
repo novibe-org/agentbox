@@ -155,6 +155,14 @@ function foundOrFail(description: string, { status, stderr }: Outcome): boolean 
   return status === 0
 }
 
+const resourceExists = (cluster: Cluster, resource: string) => foundOrFail(resource, cluster.attempt('kubectl', ['get', resource]))
+
+export const hasPod = (cluster: Cluster, id: string) => listSessionsOn(cluster).some((session) => session.id === id)
+
+// A session can have lost its pod, and an issue can wait for a session that did not start.
+export const isRemovable = (cluster: Cluster, id: string) =>
+  hasPod(cluster, id) || resourceExists(cluster, `sandbox/${id}`) || resourceExists(cluster, issueResource(id))
+
 function removalRefusal(cluster: Cluster, id: string): Removed | undefined {
   const checked = cluster.attempt('kubectl', ['exec', id, '--', 'sh', '-c', unpushedWork(id)])
   if (checked.status === 3) return { outcome: 'lost' }
@@ -180,13 +188,12 @@ function deleteSessionWithoutOwner(cluster: Cluster, id: string): void {
 }
 
 export function removeSessionFrom(cluster: Cluster, id: string): Removed {
-  const resourceExists = (resource: string) => foundOrFail(resource, cluster.attempt('kubectl', ['get', resource]))
   const hasRelease = foundOrFail(`the release ${id}`, cluster.attempt('helm', ['status', id]))
-  const hasIssue = resourceExists(issueResource(id))
-  const hasPod = listSessionsOn(cluster).some((session) => session.id === id)
-  if (!hasPod && resourceExists(`sandbox/${id}`)) return { outcome: 'lost' }
-  if (!hasPod && !hasRelease && !hasIssue) return { outcome: 'missing' }
-  const refusal = hasPod ? removalRefusal(cluster, id) : undefined
+  const hasIssue = resourceExists(cluster, issueResource(id))
+  const running = hasPod(cluster, id)
+  if (!running && resourceExists(cluster, `sandbox/${id}`)) return { outcome: 'lost' }
+  if (!running && !hasRelease && !hasIssue) return { outcome: 'missing' }
+  const refusal = running ? removalRefusal(cluster, id) : undefined
   if (refusal) return refusal
   deleteSession(cluster, id, { hasRelease, hasIssue })
   return { outcome: 'removed' }
