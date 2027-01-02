@@ -27,9 +27,11 @@ const controllerValues = {
 }
 
 // The Kubernetes API takes a job for the issue workflow only if GitHub signed that it is: agentbox's
-// workflow of this release, started by an issue event that the host's owner caused, in a repo the GitHub App
+// workflow of this release, started by an issue or a comment of the host's owner, in a repo the GitHub App
 // is installed on. Others can run a job again, still in the owner's name, so only its first attempt counts.
 const issueWorkflow = 'github:issue-workflow'
+const issueComment = 'github:issue-comment'
+const issueSession = 'issue-session'
 const repositoryClaim = 'github.com/repository'
 export const authentication = (host: string, owner: number, repositories: number[]) => ({
   apiVersion: 'apiserver.config.k8s.io/v1',
@@ -39,7 +41,7 @@ export const authentication = (host: string, owner: number, repositories: number
       issuer: { url: 'https://token.actions.githubusercontent.com', audiences: [`agentbox:${host}`] },
       claimValidationRules: [
         { expression: `claims.actor_id == '${owner}'`, message: 'the job was not started by the owner of the host' },
-        { expression: "claims.event_name == 'issues'", message: 'the job was not started by an issue' },
+        { expression: "claims.event_name in ['issues', 'issue_comment']", message: 'the job was not started by an issue or a comment' },
         { expression: "claims.run_attempt == '1'", message: 'the job was run again' },
         { expression: `claims.repository_id in [${repositories.map((id) => `'${id}'`).join(', ')}]`, message: 'the GitHub App of the host is not installed on the repo' },
         {
@@ -47,7 +49,7 @@ export const authentication = (host: string, owner: number, repositories: number
           message: `the job is not the issue workflow of agentbox v${version}`,
         },
       ],
-      claimMappings: { username: { expression: `'${issueWorkflow}'` }, extra: [{ key: repositoryClaim, valueExpression: 'claims.repository' }] },
+      claimMappings: { username: { expression: `claims.event_name == 'issues' ? '${issueWorkflow}' : '${issueComment}'` }, extra: [{ key: repositoryClaim, valueExpression: 'claims.repository' }] },
     },
   ],
 })
@@ -108,7 +110,8 @@ function cel(value: unknown): string {
 // session template, for an issue of the repo that GitHub signed the job for.
 export function admission(template: KubernetesObject[]) {
   const sandbox = template.find(({ kind }) => kind === 'Sandbox')?.spec as { podTemplate: unknown; volumeClaimTemplates: unknown }
-  const setup = template.find(({ kind }) => kind === 'ConfigMap')?.data?.['setup.sh']
+  const files = Object.entries(template.find(({ kind }) => kind === 'ConfigMap')?.data ?? {})
+  const sameFiles = files.map(([name, text]) => `object.data[${JSON.stringify(name)}] == ${JSON.stringify(text)}`).join(' && ')
   const isSandbox = "object.kind == 'Sandbox'"
   return [
     {
@@ -133,7 +136,7 @@ export function admission(template: KubernetesObject[]) {
           { expression: `!(${isSandbox}) || object.spec.podTemplate == ${cel(sandbox.podTemplate)}`, message: "the pod is not the host's session template" },
           { expression: `!(${isSandbox}) || object.spec.volumeClaimTemplates == ${cel(sandbox.volumeClaimTemplates)}`, message: "the volume is not the host's session template" },
           {
-            expression: `${isSandbox} || (object.metadata.name.endsWith('-setup') && !has(object.binaryData) && object.data.all(file, file in ['setup.sh', 'issue.md']) && object.data['setup.sh'] == ${JSON.stringify(setup)})`,
+            expression: `${isSandbox} || (object.metadata.name.endsWith('-setup') && !has(object.binaryData) && object.data.all(file, file in ${JSON.stringify([...files.map(([name]) => name), 'issue.md'])}) && ${sameFiles})`,
             message: "the setup is not the host's session template",
           },
         ],
@@ -148,25 +151,93 @@ export function admission(template: KubernetesObject[]) {
   ]
 }
 
-// All that the issue workflow may do: read the session template, and create a session from it.
-export const permissions = [
-  {
-    apiVersion: 'rbac.authorization.k8s.io/v1',
-    kind: 'Role',
-    metadata: { name: 'issue-workflow' },
-    rules: [
-      { apiGroups: [''], resources: ['configmaps'], resourceNames: ['issue-session'], verbs: ['get'] },
-      { apiGroups: [''], resources: ['configmaps'], verbs: ['create'] },
-      { apiGroups: ['agents.x-k8s.io'], resources: ['sandboxes'], verbs: ['create'] },
+// A reply of the host's owner to a question NoVibe asked on an issue. It names the issue by its link, so one from
+// another tracker fits too. Stored replies are read by later releases, so its fields only grow.
+const issueComments = 'issuecomments'
+const group = 'agentbox.novibe.org'
+const commentDefinition = {
+  apiVersion: 'apiextensions.k8s.io/v1',
+  kind: 'CustomResourceDefinition',
+  metadata: { name: `${issueComments}.${group}` },
+  spec: {
+    group,
+    scope: 'Namespaced',
+    names: { kind: 'IssueComment', plural: issueComments, singular: 'issuecomment' },
+    versions: [
+      {
+        name: 'v1alpha1',
+        served: true,
+        storage: true,
+        schema: {
+          openAPIV3Schema: {
+            type: 'object',
+            required: ['spec'],
+            properties: {
+              spec: {
+                type: 'object',
+                required: ['issue', 'author', 'createdAt', 'body'],
+                properties: {
+                  issue: { type: 'string', format: 'uri', maxLength: 2048 },
+                  author: { type: 'string', maxLength: 256 },
+                  createdAt: { type: 'string', format: 'date-time' },
+                  body: { type: 'string', minLength: 1, maxLength: 65536 },
+                },
+              },
+            },
+          },
+        },
+      },
     ],
   },
+}
+
+// GitHub signs the repo of a comment but not its issue, so for that the host trusts the issue workflow.
+const commentAdmission = [
   {
-    apiVersion: 'rbac.authorization.k8s.io/v1',
-    kind: 'RoleBinding',
-    metadata: { name: 'issue-workflow' },
-    roleRef: { apiGroup: 'rbac.authorization.k8s.io', kind: 'Role', name: 'issue-workflow' },
-    subjects: [{ apiGroup: 'rbac.authorization.k8s.io', kind: 'User', name: issueWorkflow }],
+    apiVersion: 'admissionregistration.k8s.io/v1',
+    kind: 'ValidatingAdmissionPolicy',
+    metadata: { name: 'issue-comment' },
+    spec: {
+      failurePolicy: 'Fail',
+      matchConstraints: { resourceRules: [{ apiGroups: [group], apiVersions: ['*'], operations: ['CREATE'], resources: [issueComments] }] },
+      matchConditions: [{ name: 'issue-comment', expression: `request.userInfo.username == '${issueComment}'` }],
+      variables: [
+        { name: 'issues', expression: `'${github}/' + request.userInfo.extra['${repositoryClaim}'][0] + '/issues/'` },
+        { name: 'session', expression: "object.metadata.?labels['agentbox.session'].orValue('')" },
+      ],
+      validations: [
+        { expression: "object.spec.issue.startsWith(variables.issues) && object.spec.issue.substring(size(variables.issues)).matches('^[0-9]+$')", message: 'the issue is not one of the repo the job is for' },
+        { expression: "variables.session.endsWith('-' + object.spec.issue.substring(size(variables.issues)))", message: 'the session is not for the issue' },
+        { expression: "object.metadata.name.matches('^comment-[0-9]+$')", message: 'it is not named for a comment' },
+      ],
+    },
   },
+  {
+    apiVersion: 'admissionregistration.k8s.io/v1',
+    kind: 'ValidatingAdmissionPolicyBinding',
+    metadata: { name: 'issue-comment' },
+    spec: { policyName: 'issue-comment', validationActions: ['Deny'] },
+  },
+]
+
+const rbac = 'rbac.authorization.k8s.io'
+type Subject = { kind: 'User'; apiGroup: string; name: string } | { kind: 'ServiceAccount'; namespace: string; name: string }
+const allow = (name: string, subject: Subject, rules: object[]) => [
+  { apiVersion: `${rbac}/v1`, kind: 'Role', metadata: { name }, rules },
+  { apiVersion: `${rbac}/v1`, kind: 'RoleBinding', metadata: { name }, roleRef: { apiGroup: rbac, kind: 'Role', name }, subjects: [subject] },
+]
+
+// All that a job and a session may do. For a label a job reads the session template and creates a session from it,
+// for a comment it creates the reply, and a session waits for the replies.
+const permissions = [
+  ...allow('issue-workflow', { kind: 'User', apiGroup: rbac, name: issueWorkflow }, [
+    { apiGroups: [''], resources: ['configmaps'], resourceNames: ['issue-session'], verbs: ['get'] },
+    { apiGroups: [''], resources: ['configmaps'], verbs: ['create'] },
+    { apiGroups: ['agents.x-k8s.io'], resources: ['sandboxes'], verbs: ['create'] },
+  ]),
+  ...allow('issue-comment', { kind: 'User', apiGroup: rbac, name: issueComment }, [{ apiGroups: [group], resources: [issueComments], verbs: ['create'] }]),
+  { apiVersion: 'v1', kind: 'ServiceAccount', metadata: { name: issueSession }, automountServiceAccountToken: false },
+  ...allow(issueSession, { kind: 'ServiceAccount', namespace: 'default', name: issueSession }, [{ apiGroups: [group], resources: [issueComments], verbs: ['list', 'watch'] }]),
 ]
 
 // A job can be someone else's, so it reaches the internet and the Kubernetes API, but not the sessions,
@@ -244,7 +315,7 @@ export async function giveRunner(host: string): Promise<void> {
   const organization = repositories[0]?.owner.login
   if (!organization) return fail(`The GitHub App of ${host} is not installed on any repo`)
   const asRoot = (script: string) => succeeds('ssh', ['-o', 'ControlPath=none', host, 'sudo sh -s'], { input: script })
-  const sessionValues = { authorizedKey: publicKey(), githubApp: true, coAuthor: await coAuthor() }
+  const sessionValues = { authorizedKey: publicKey(), githubApp: true, coAuthor: await coAuthor(), owner: owner.login }
   console.log(`Having ${host} start sessions for the issues that ${owner.login} labels, and nobody else`)
   if (!asRoot(configureApi(authentication(host, owner.id, repositories.map(({ id }) => id))))) {
     fail(`${host} takes no issues: its Kubernetes API did not take the new configuration, and has the one from before again`)
@@ -255,7 +326,7 @@ export async function giveRunner(host: string): Promise<void> {
     const session = sessionTemplate(cluster, sessionValues, github, api)
     const template = { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'issue-session' }, data: { 'session.json': JSON.stringify(session) } }
     const namespaces = [controllerNamespace, runnerNamespace].map((name) => ({ apiVersion: 'v1', kind: 'Namespace', metadata: { name } }))
-    cluster.run('kubectl', ['apply', '--server-side', '--force-conflicts', '--field-manager=agentbox', '-f', '-'], JSON.stringify({ apiVersion: 'v1', kind: 'List', items: [...namespaces, runnerNetwork(cluster), ...admission(session), ...permissions, template] }))
+    cluster.run('kubectl', ['apply', '--server-side', '--force-conflicts', '--field-manager=agentbox', '-f', '-'], JSON.stringify({ apiVersion: 'v1', kind: 'List', items: [...namespaces, runnerNetwork(cluster), ...admission(session), commentDefinition, ...commentAdmission, ...permissions, template] }))
     if (!asRoot(copyAppKey)) fail(`${host} takes no issues: its runner did not get the key of its GitHub App`)
     install('arc', `gha-runner-scale-set-controller@${controllerChart}`, controllerNamespace, controllerValues)
     install(host, `gha-runner-scale-set@${scaleSetChart}`, runnerNamespace, scaleSetValues(host, owner.login, organization))

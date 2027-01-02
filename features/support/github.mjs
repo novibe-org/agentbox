@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 
 export const app = { id: '4242', slug: 'acme-agent', installation: 77, bot: 9001 }
 export const developer = { login: 'dev-42', id: 42, token: 'gho_agentboxTestDeveloper' }
+export const colleague = { login: 'dev-24', id: 24, token: 'gho_agentboxTestColleague' }
 const repos = ['acme/app', 'acme/billing', 'acme/workspace']
 const installedOn = ['acme/app', 'acme/workspace']
 export const repositoryId = (repo) => 501 + repos.indexOf(repo)
@@ -52,6 +53,7 @@ export function startGitHub(address, trees) {
   const pulls = join(dir, 'pulls.json')
   const runners = join(dir, 'runners.json')
   const comments = join(dir, 'comments.json')
+  const issues = join(dir, 'issues.json')
   return {
     address,
     api: `http://${address}:${apiPort}`,
@@ -62,6 +64,8 @@ export function startGitHub(address, trees) {
     // Where a job gets its signed identity, with the claims GitHub would give it.
     identityUrl: (claims) => `http://${address}:${apiPort}/identity?claims=${encodeURIComponent(JSON.stringify(claims))}`,
     comments: () => (existsSync(comments) ? JSON.parse(readFileSync(comments, 'utf8')) : []),
+    // An issue of acme/app as GitHub shows it, and when each label was last taken off it.
+    issue: (number) => ({ labels: [], assignees: [], unlabelled: {}, ...(existsSync(issues) ? JSON.parse(readFileSync(issues, 'utf8')) : {})[`acme/app/${number}`] }),
     runners: () => (existsSync(runners) ? JSON.parse(readFileSync(runners, 'utf8')) : []),
     branches: (repo) => git(repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n'),
     author: (repo, branch) => git(repo, 'log', '-1', '--format=%an <%ae>', branch),
@@ -73,6 +77,7 @@ export function startGitHub(address, trees) {
       rmSync(pulls, { force: true })
       rmSync(runners, { force: true })
       rmSync(comments, { force: true })
+      rmSync(issues, { force: true })
       for (const repo of repos) for (const branch of this.branches(repo)) if (branch !== 'main') git(repo, 'branch', '-q', '-D', branch)
     },
     stop() {
@@ -83,7 +88,7 @@ export function startGitHub(address, trees) {
 }
 
 function serve(dir, address) {
-  const tokens = new Map([[developer.token, { login: developer.login, repos }]])
+  const tokens = new Map([developer, colleague].map(({ token, login }) => [token, { login, repos }]))
   const publicKey = readFileSync(join(dir, 'app.pub'), 'utf8')
 
   function isApp(jwt = '') {
@@ -184,8 +189,24 @@ function serve(dir, address) {
     if (commented && user.repos.includes(commented)) {
       const file = join(dir, 'comments.json')
       const comments = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
-      writeFileSync(file, JSON.stringify([...comments, { repo: commented, issue: Number(issue), body: JSON.parse(body).body, login: user.login, at: Date.now() }]))
-      return answer(201, {})
+      const comment = { id: 3_000_000_001 + comments.length, repo: commented, issue: Number(issue), body: JSON.parse(body).body, login: user.login, at: Date.now() }
+      writeFileSync(file, JSON.stringify([...comments, comment]))
+      // GitHub gives the time in full seconds.
+      return answer(201, { id: comment.id, body: comment.body, created_at: new Date(comment.at).toISOString().replace(/\.\d+/, '') })
+    }
+    const [, change, changed, number, kind, name] = route.match(/^(POST|DELETE) \/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/(labels|assignees)(?:\/(.+))?$/) ?? []
+    if (changed && user.repos.includes(changed)) {
+      const file = join(dir, 'issues.json')
+      const all = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
+      const one = (all[`${changed}/${number}`] ??= { labels: [], assignees: [], unlabelled: {} })
+      if (change === 'POST') one[kind] = [...new Set([...one[kind], ...JSON.parse(body)[kind]])]
+      else if (!one[kind].includes(name)) return answer(404, { message: 'Label does not exist' })
+      else {
+        one[kind] = one[kind].filter((other) => other !== name)
+        one.unlabelled[name] = Date.now()
+      }
+      writeFileSync(file, JSON.stringify(all))
+      return answer(200, {})
     }
     const repo = route.match(/^POST \/repos\/([^/]+\/[^/]+)\/pulls$/)?.[1]
     if (repo && user.repos.includes(repo)) {

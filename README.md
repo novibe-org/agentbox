@@ -211,7 +211,7 @@ The host needs a [GitHub App](#github-with-your-github-app) installed on an orga
 agentbox host update devbox --runner
 ```
 
-It installs GitHub's [Actions Runner Controller](https://github.com/actions/actions-runner-controller) on the host and registers it as a runner of the organization, and has the host's Kubernetes API start a session only for agentbox's own workflow, started by your label; see [ADR 0010](docs/adrs/0010-a-host-trusts-githubs-signed-job-identity-not-its-runner.md). Your GitHub name comes from `AGENTBOX_CO_AUTHOR`, or `github.user` in your git config; whoever it names can start sessions with your Claude token, and the command says who that is. The first time, this restarts the host's Kubernetes API; sessions keep running.
+It installs GitHub's [Actions Runner Controller](https://github.com/actions/actions-runner-controller) on the host and registers it as a runner of the organization, and has the host's Kubernetes API take only agentbox's own workflow, started by your label or your comment; see [ADR 0010](docs/adrs/0010-a-host-trusts-githubs-signed-job-identity-not-its-runner.md). Your GitHub name comes from `AGENTBOX_CO_AUTHOR`, or `github.user` in your git config; whoever it names can start sessions with your Claude token, and the command says who that is. The first time, this restarts the host's Kubernetes API; sessions keep running.
 
 In each repo, create the label `novibe` and add this workflow on the default branch, with the version of agentbox that updated the host:
 
@@ -221,6 +221,8 @@ name: novibe
 on:
   issues:
     types: [labeled]
+  issue_comment:
+    types: [created]
 
 permissions:
   id-token: write
@@ -232,7 +234,15 @@ jobs:
 
 Each `agentbox host update devbox --runner` has the host accept the repos the GitHub App is installed on at that time, and the workflow of that agentbox version. Run it again after installing the app on another repo and after an upgrade, and move the version in the repos along. Install the app on selected repos rather than on all: the host runs the dev container of a repo it takes issues from, with your Claude token in it.
 
-A label on issue 12 of `acme/app` starts session `app-12`, which comments on the issue that NoVibe has started. The session is a clone of the issue's repo, in the repo's own dev container or else the [standard one](#the-standard-dev-container). `agentbox open app-12` opens it once its dev container is up, and hands the issue to Claude Code with the [NoVibe](https://github.com/novibe-org/novibe) plugin, which the host's Claude Code needs to have.
+A label on issue 12 of `acme/app` starts session `app-12`, which comments on the issue that NoVibe has started. The session is a clone of the issue's repo, in the repo's own dev container or else the [standard one](#the-standard-dev-container). Once its dev container is up, Claude Code works on the issue there with the [NoVibe](https://github.com/novibe-org/novibe) plugin, with nobody connected. The host needs your [Claude token](#claude-code-with-your-token), and its Claude Code needs the plugin and has to have been opened once.
+
+When NoVibe needs a decision from you, it asks on the issue, labels it `novibe:waiting` and assigns it to you. Reply there in your own words, and it carries on in the same conversation. Only your comments count, and only while it waits. `agentbox open app-12` opens that conversation in your terminal, where NoVibe then asks instead; an answer there leaves the label on the issue.
+
+For your replies to get there, list everyone with a host in the organization variable `AGENTBOX_HOST_OWNERS`, by their GitHub names, such as `["dev-42", "dev-24"]` (Settings > Secrets and variables > Actions > Variables). GitHub starts no job for anyone else's comment.
+
+Claude Code runs in auto mode: it checks risky actions itself and blocks them, and after several of those it waits for you in the terminal. Labelling an issue also has it trust the repo, so label only issues you have read, in repos you trust.
+
+This needs tmux in the dev container, which the agentbox Feature brings. Without it, NoVibe starts when you first open the session. Sessions from before the host was updated keep starting that way, too.
 
 The repo has to be public: the host clones it without a login. Hosts of one organization need different names, as GitHub tells its runners apart by them.
 

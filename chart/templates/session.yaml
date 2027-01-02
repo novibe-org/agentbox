@@ -8,6 +8,12 @@ metadata:
 data:
   setup.sh: |
 {{ .Files.Get "setup.sh" | indent 4 }}
+  {{- if .Values.issue }}
+  {{- range list "questions.mjs" "ask.sh" }}
+  {{ . }}: |
+{{ $.Files.Get . | indent 4 }}
+  {{- end }}
+  {{- end }}
 ---
 apiVersion: agents.x-k8s.io/v1beta1
 kind: Sandbox
@@ -32,6 +38,9 @@ spec:
       runtimeClassName: sysbox-runc
       hostUsers: false
       automountServiceAccountToken: false
+      {{- if .Values.issue }}
+      serviceAccountName: issue-session
+      {{- end }}
       containers:
         - name: session
           image: {{ required "image is required" .Values.image | quote }}
@@ -45,6 +54,7 @@ spec:
             - {name: SESSION_CO_AUTHOR, value: {{ .Values.coAuthor | quote }}}
             {{- if .Values.issue }}
             - {name: SESSION_ISSUE, value: {{ .Values.issue | quote }}}
+            - {name: SESSION_OWNER, value: {{ required "owner is required" .Values.owner | quote }}}
             - {name: SESSION_GITHUB_API, value: {{ .Values.githubApi | quote }}}
             - {name: SESSION_STANDARD_IMAGE, value: {{ .Values.standardImage | quote }}}
             {{- end }}
@@ -58,6 +68,9 @@ spec:
           volumeMounts:
             - {name: setup, mountPath: /agentbox}
             - {name: workspace, mountPath: /workspaces}
+            {{- if .Values.issue }}
+            - {name: identity, mountPath: /var/run/secrets/agentbox, readOnly: true}
+            {{- end }}
             - {name: claude-token, mountPath: /var/lib/agentbox/claude-token, readOnly: true}
             - {name: github-token, mountPath: /var/lib/agentbox/github-token, readOnly: true}
             {{- range $shared }}
@@ -67,6 +80,14 @@ spec:
         - name: setup
           configMap:
             name: {{ .Release.Name }}-setup
+        {{- if .Values.issue }}
+        # Lets the session's pod, and not its dev container, watch for the replies to its questions.
+        - name: identity
+          projected:
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap: {name: kube-root-ca.crt, items: [{key: ca.crt, path: ca.crt}]}
+        {{- end }}
         - name: claude-token
           secret:
             secretName: claude-token

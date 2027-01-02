@@ -11,6 +11,8 @@ githubApp: false
 coAuthor: ""
 # The issue the session is for, as owner/name/issues/number; none when empty
 issue: ""
+# GitHub login of the host's owner, who answers the questions about the issue
+owner: ""
 # GitHub's REST API, where the session comments on its issue
 githubApi: https://api.github.com
 # Dev container of a session for an issue whose repo has none

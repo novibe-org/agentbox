@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import chart from '../chart/Chart.yaml' with { type: 'text' }
+import askHook from '../chart/ask.sh' with { type: 'text' }
+import questions from '../chart/questions.mjs' with { type: 'text' }
 import setup from '../chart/setup.sh' with { type: 'text' }
 import session from '../chart/templates/session.yaml' with { type: 'text' }
 import defaults from '../chart/values.yaml' with { type: 'text' }
@@ -24,7 +26,7 @@ export type KubernetesObject = { kind: string; metadata: { name: string }; data?
 
 // A session as Kubernetes objects, for the issue workflow to create: it has no Helm, which would need to
 // read every Secret beside the sessions.
-export function sessionTemplate(cluster: Cluster, values: Omit<SessionValues, 'repository' | 'branch'>, server: string, githubApi: string): KubernetesObject[] {
+export function sessionTemplate(cluster: Cluster, values: Omit<SessionValues, 'repository' | 'branch'> & { owner: string }, server: string, githubApi: string): KubernetesObject[] {
   const { id, repository, number } = issuePlaceholders
   const own = { repository: `${server}/${repository}.git`, issue: `${repository}/issues/${number}` }
   const manifest = withChart((dir) => {
@@ -45,7 +47,8 @@ function withChart<T>(work: (dir: string) => T): T {
     mkdirSync(join(dir, 'templates'))
     writeFileSync(join(dir, 'Chart.yaml'), chart)
     writeFileSync(join(dir, 'values.yaml'), defaults)
-    writeFileSync(join(dir, 'setup.sh'), setup)
+    const files = { 'setup.sh': setup, 'questions.mjs': questions, 'ask.sh': askHook }
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text)
     writeFileSync(join(dir, 'templates', 'session.yaml'), session)
     return work(dir)
   } finally {
@@ -134,6 +137,11 @@ export function removeSessionFrom(cluster: Cluster, id: string): Removed {
   if (repos.length) return { outcome: 'unpushed', repos }
   // A session started for an issue is no Helm release.
   if (release) cluster.run('helm', ['uninstall', id, '--wait'])
-  else cluster.run('kubectl', ['delete', `sandbox/${id}`, `configmap/${id}-setup`, '--ignore-not-found', '--cascade=foreground'])
+  else {
+    cluster.run('kubectl', ['delete', `sandbox/${id}`, `configmap/${id}-setup`, '--ignore-not-found', '--cascade=foreground'])
+    // A host last updated by an agentbox before 0.12 has no such resource.
+    const comments = cluster.attempt('kubectl', ['delete', 'issuecomments', '-l', `agentbox.session=${id}`])
+    if (comments.status !== 0 && !/doesn't have a resource type/.test(comments.stderr)) fail(`Cannot delete the replies to ${id}: ${comments.stderr.trim()}`)
+  }
   return { outcome: 'removed' }
 }
