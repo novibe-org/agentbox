@@ -1,37 +1,58 @@
 name: issue
 
-# Starts a session for a labelled issue on the host of whoever set the label. Called from other repos; see
-# the README. The host's Kubernetes API takes this job for what GitHub signs it to be (ADR 0010).
+# Gives a host the issue its owner labelled, and the owner's reply to NoVibe's question there. Called from
+# other repos; see the README. The host's Kubernetes API takes this job for what GitHub signs it to be (ADR 0010).
 on: workflow_call
 
 permissions: {}
 
 jobs:
-  session:
-    if: github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'novibe'
+  host:
+    # A comment is a reply if NoVibe waits for the one who wrote it.
+    if: >-
+      (github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'novibe') ||
+      (github.event_name == 'issue_comment' && github.event.action == 'created' && !github.event.issue.pull_request &&
+      github.event.comment.user.type == 'User' && contains(github.event.issue.labels.*.name, 'novibe:waiting') &&
+      contains(github.event.issue.assignees.*.login, github.actor) &&
+      contains(fromJSON(vars.AGENTBOX_HOST_OWNERS || '[]'), github.actor))
     runs-on: agentbox-${{ github.actor }}
     timeout-minutes: 5
     permissions:
       id-token: write
     steps:
-      - name: Create the issue on the host
+      - name: Read the issue
+        if: github.event_name == 'issues'
         shell: bash
         run: |
-          identity=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=agentbox:$AGENTBOX_HOST" | jq -er .value)
-          echo "::add-mask::$identity"
-          kubernetes() {
-            curl -sS --fail-with-body --cacert /etc/agentbox/ca.crt -H "Authorization: Bearer $identity" -H 'Content-Type: application/json' "https://kubernetes.default.svc$1" "${@:2}"
-          }
           # The host's controller starts the session for it (ADR 0013).
           jq '. as {$repository, $issue} | {
             apiVersion: "agentbox.novibe.org/v1alpha1",
             kind: "Issue",
             metadata: {name: ("\($repository.name[:50])-\($issue.number)" | ascii_downcase | gsub("[^a-z0-9-]"; "-") | sub("^-+"; ""))},
             spec: {url: $issue.html_url, title: $issue.title, body: ($issue.body // "")}
-          }' "$GITHUB_EVENT_PATH" > issue.json
-          # The host's Kubernetes API can be restarting. After a lost answer, the issue is there already.
+          }' "$GITHUB_EVENT_PATH" > resource.json
+      - name: Read the reply
+        if: github.event_name == 'issue_comment'
+        shell: bash
+        run: |
+          # The host's controller resumes the session with it (ADR 0012).
+          jq '. as {$issue, $comment} | {
+            apiVersion: "agentbox.novibe.org/v1alpha1",
+            kind: "IssueComment",
+            metadata: {name: "comment-\($comment.id)"},
+            spec: {issueURL: $issue.html_url, author: $comment.user.login, createdAt: $comment.created_at, body: $comment.body}
+          }' "$GITHUB_EVENT_PATH" > resource.json
+      - name: Create it on the host
+        shell: bash
+        run: |
+          identity=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=agentbox:$AGENTBOX_HOST" | jq -er .value)
+          echo "::add-mask::$identity"
+          resources=$(jq -r '.kind | ascii_downcase + "s"' resource.json)
+          # The host's Kubernetes API can be restarting. After a lost answer, the resource is there already.
           for attempt in $(seq 24); do
-            status=$(kubernetes /apis/agentbox.novibe.org/v1alpha1/namespaces/default/issues -o answer.json -w '%{http_code}' --max-time 10 --data-binary @issue.json) && break
+            status=$(curl -sS --fail-with-body --cacert /etc/agentbox/ca.crt -H "Authorization: Bearer $identity" -H 'Content-Type: application/json' \
+              -o answer.json -w '%{http_code}' --max-time 10 --data-binary @resource.json \
+              "https://kubernetes.default.svc/apis/agentbox.novibe.org/v1alpha1/namespaces/default/$resources") && break
             case $status in
               409) [ "$attempt" = 1 ] || break ;;
               000 | 429 | 5*) [ "$attempt" = 24 ] || { sleep 5; continue; } ;;
@@ -39,4 +60,4 @@ jobs:
             [ ! -f answer.json ] || cat answer.json >&2
             exit 1
           done
-          echo "Gave $AGENTBOX_HOST the issue for session $(jq -r .metadata.name issue.json)"
+          echo "Gave $AGENTBOX_HOST $(jq -r '"\(.kind) \(.metadata.name)"' resource.json)"

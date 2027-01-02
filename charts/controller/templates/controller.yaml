@@ -44,7 +44,10 @@ spec:
       containers:
         - name: controller
           image: {{ required "image is required" .Values.image | quote }}
-          args: [--namespace=default]
+          args:
+            - --namespace=default
+            - {{ printf "--github-api=%s" .Values.githubApi | quote }}
+            - {{ printf "--host-owner=%s" (required "hostOwner is required" .Values.hostOwner) | quote }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

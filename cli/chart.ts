@@ -7,10 +7,14 @@ import sessionSetup from '../charts/session/setup.sh' with { type: 'text' }
 import sessionManifest from '../charts/session/templates/session.yaml' with { type: 'text' }
 import sessionDefaults from '../charts/session/values.yaml' with { type: 'text' }
 import controllerChartFile from '../charts/controller/Chart.yaml' with { type: 'text' }
+import commentDefinition from '../charts/controller/templates/agentbox.novibe.org_issuecomments.yaml' with { type: 'text' }
+import questionDefinition from '../charts/controller/templates/agentbox.novibe.org_questions.yaml' with { type: 'text' }
 import issueDefinition from '../charts/controller/templates/agentbox.novibe.org_issues.yaml' with { type: 'text' }
 import controllerTemplate from '../charts/controller/templates/controller.yaml' with { type: 'text' }
 import issueWorkflowRules from '../charts/controller/templates/issue-workflow.yaml' with { type: 'text' }
 import controllerRole from '../charts/controller/templates/role.yaml' with { type: 'text' }
+import replyWorkflowRules from '../charts/controller/templates/reply-workflow.yaml' with { type: 'text' }
+import questionRules from '../charts/controller/templates/session-questions.yaml' with { type: 'text' }
 import controllerDefaults from '../charts/controller/values.yaml' with { type: 'text' }
 import { fail, type Outcome } from '../lib/process.ts'
 import type { Cluster } from './cluster.ts'
@@ -55,9 +59,13 @@ const controllerChart = {
   'Chart.yaml': controllerChartFile,
   'values.yaml': controllerDefaults,
   'templates/issues.yaml': issueDefinition,
+  'templates/questions.yaml': questionDefinition,
+  'templates/issuecomments.yaml': commentDefinition,
   'templates/controller.yaml': controllerTemplate,
   'templates/role.yaml': controllerRole,
   'templates/issue-workflow.yaml': issueWorkflowRules,
+  'templates/reply-workflow.yaml': replyWorkflowRules,
+  'templates/session-questions.yaml': questionRules,
 }
 
 function withChart<T>(files: Record<string, string>, values: object, work: (chartArguments: string[]) => T): T {
@@ -73,7 +81,13 @@ function withChart<T>(files: Record<string, string>, values: object, work: (char
   }
 }
 
-export type ControllerValues = { github: string; issueWorkflow: { user: string; repositoryClaim: string } }
+export type ControllerValues = {
+  github: string
+  githubApi: string
+  hostOwner: string
+  issueWorkflow: { user: string; repositoryClaim: string }
+  replyWorkflow: { user: string }
+}
 
 export function installController(cluster: Cluster, values: ControllerValues): void {
   const flags = ['--namespace', controllerNamespace, '--create-namespace', '--wait', '--timeout', '5m']
@@ -122,6 +136,33 @@ export async function awaitSetup(cluster: Cluster, id: string): Promise<SetUp> {
 export type ListedSession = { id: string; state: string }
 
 export function listSessionsOn(cluster: Cluster): ListedSession[] {
+  const suspended = suspendedSessions(cluster)
+  const withPod = sessionsWithPod(cluster).filter(({ id }) => !suspended.includes(id))
+  return [...withPod, ...suspended.map((id) => ({ id, state: 'suspended' }))].sort((a, b) => a.id.localeCompare(b.id))
+}
+
+// NoVibe asked on the issue and its session takes no memory until the reply.
+function suspendedSessions(cluster: Cluster): string[] {
+  const listed = cluster.attempt('kubectl', ['get', 'sandboxes', '-o', 'json'])
+  if (!foundOrFail('the sandboxes', listed)) return []
+  const { items } = JSON.parse(listed.stdout) as { items: { metadata: { name: string }; spec: { operatingMode?: string } }[] }
+  return items.filter(({ spec }) => spec.operatingMode === 'Suspended').map(({ metadata }) => metadata.name)
+}
+
+const setOperatingMode = (cluster: Cluster, id: string, operatingMode: 'Running' | 'Suspended') =>
+  cluster.run('kubectl', ['patch', `sandbox/${id}`, '--type=merge', '-p', JSON.stringify({ spec: { operatingMode } })])
+
+export async function resumeSession(cluster: Cluster, id: string): Promise<boolean> {
+  if (!suspendedSessions(cluster).includes(id)) return false
+  console.log(`Resuming ${id}, which waits for a reply`)
+  cluster.run('kubectl', ['wait', `pod/${id}`, '--for=delete', '--timeout=2m'])
+  setOperatingMode(cluster, id, 'Running')
+  const setUp = await awaitSetup(cluster, id)
+  if (setUp.outcome !== 'ready') fail(`Session ${id} was not resumed: ${setUp.outcome}\n${setUp.reason}`)
+  return true
+}
+
+function sessionsWithPod(cluster: Cluster): ListedSession[] {
   const pods = JSON.parse(cluster.run('kubectl', ['get', 'pods', '-l', 'agentbox.session', '-o', 'json'])) as {
     items: { metadata: { name: string }; status: { phase: string; containerStatuses?: { ready: boolean }[] } }[]
   }
@@ -157,7 +198,7 @@ function foundOrFail(description: string, { status, stderr }: Outcome): boolean 
 
 const resourceExists = (cluster: Cluster, resource: string) => foundOrFail(resource, cluster.attempt('kubectl', ['get', resource]))
 
-const hasPod = (cluster: Cluster, id: string) => listSessionsOn(cluster).some((session) => session.id === id)
+const hasPod = (cluster: Cluster, id: string) => sessionsWithPod(cluster).some((session) => session.id === id)
 
 // A session that lost its pod gets a new one from its sandbox.
 export const hasSession = (cluster: Cluster, id: string) => hasPod(cluster, id) || resourceExists(cluster, `sandbox/${id}`)
@@ -189,14 +230,18 @@ function deleteSessionWithoutOwner(cluster: Cluster, id: string): void {
   cluster.run('kubectl', ['delete', `sandbox/${id}`, `configmap/${id}-setup`, '--ignore-not-found', '--cascade=foreground'])
 }
 
-export function removeSessionFrom(cluster: Cluster, id: string): Removed {
+export async function removeSessionFrom(cluster: Cluster, id: string): Promise<Removed> {
+  const wasSuspended = await resumeSession(cluster, id)
   const hasRelease = foundOrFail(`the release ${id}`, cluster.attempt('helm', ['status', id]))
   const hasIssue = resourceExists(cluster, issueResource(id))
   const running = hasPod(cluster, id)
   if (!running && resourceExists(cluster, `sandbox/${id}`)) return { outcome: 'lost' }
   if (!running && !hasRelease && !hasIssue) return { outcome: 'missing' }
   const refusal = running ? removalRefusal(cluster, id) : undefined
-  if (refusal) return refusal
+  if (refusal) {
+    if (wasSuspended) setOperatingMode(cluster, id, 'Suspended')
+    return refusal
+  }
   deleteSession(cluster, id, { hasRelease, hasIssue })
   return { outcome: 'removed' }
 }

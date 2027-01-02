@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from 'node:path'
 import { hostName, sessionId } from '../lib/names.ts'
 import { Exit, exec, fail, run } from '../lib/process.ts'
-import { awaitSetup, discardSession, hasSession, installSession, isRemovable, listSessionsOn, removeSessionFrom } from './chart.ts'
+import { awaitSetup, discardSession, hasSession, installSession, isRemovable, listSessionsOn, removeSessionFrom, resumeSession } from './chart.ts'
 import { withCluster, type Cluster } from './cluster.ts'
 import { coAuthor, hasGitHubApp } from './github.ts'
 import { home, hosts, sessions } from './paths.ts'
@@ -106,9 +106,14 @@ export async function openExisting(id: string): Promise<never> {
   if (host) {
     // The comment on the issue can be read before the dev container is built.
     console.log(`Waiting for ${id} on ${host} to be set up`)
-    const setUp = await withCluster(host, (cluster) => awaitSetup(cluster, id))
+    const setUp = await withCluster(host, async (cluster) => {
+      await resumeSession(cluster, id)
+      return awaitSetup(cluster, id)
+    })
     if (setUp.outcome !== 'ready') fail(`Session ${id} was not set up: ${setUp.outcome}\n${setUp.reason}\nRemove it with: agentbox rm ${id}`)
     recordSession(id, host)
+  } else if (hasGitHubApp(sessionHost(id))) {
+    await withCluster(sessionHost(id), (cluster) => resumeSession(cluster, id))
   }
   return openSession(id)
 }

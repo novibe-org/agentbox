@@ -1,0 +1,63 @@
+# What a session started for an issue may do: ask questions of its own.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agentbox-session
+  namespace: default
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agentbox-session
+  namespace: default
+rules:
+  - apiGroups: [agentbox.novibe.org]
+    resources: [questions]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentbox-session
+  namespace: default
+  # Last, as Helm creates the policy that limits this right after all else.
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agentbox-session
+subjects:
+  - kind: ServiceAccount
+    name: agentbox-session
+    namespace: default
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agentbox-session
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [agentbox.novibe.org]
+        apiVersions: ["*"]
+        operations: [CREATE]
+        resources: [questions]
+  matchConditions:
+    - name: session
+      expression: request.userInfo.username == 'system:serviceaccount:default:agentbox-session'
+  validations:
+    - expression: object.spec.issue == request.userInfo.extra['authentication.kubernetes.io/pod-name'][0]
+      message: a session asks only for itself
+    - expression: "!has(object.metadata.finalizers) && !has(object.metadata.ownerReferences)"
+      message: a session does not decide when the question is deleted
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agentbox-session
+spec:
+  policyName: agentbox-session
+  validationActions: [Deny]

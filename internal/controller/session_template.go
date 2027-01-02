@@ -15,6 +15,7 @@ const (
 	setupKind   = "ConfigMap"
 	issueFile   = "issue.md"
 	sandboxKind = "Sandbox"
+	setupSuffix = "-setup"
 )
 
 const (

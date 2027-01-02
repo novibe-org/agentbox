@@ -2,8 +2,14 @@
 image: ""
 # Where the issues are
 github: https://github.com
+githubApi: https://api.github.com
+# Who answers the questions of this host's sessions: a GitHub login; the CLI sets it
+hostOwner: ""
 # The identity the host's Kubernetes API gives a job of the issue workflow; the CLI sets both
 issueWorkflow:
   user: ""
-  # Extra of that identity that holds the job's repo, as owner/name
+  # Extra of both identities that holds the job's repo, as owner/name
   repositoryClaim: ""
+# The same for a job that brings a reply
+replyWorkflow:
+  user: ""

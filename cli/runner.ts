@@ -27,9 +27,10 @@ const runnerControllerValues = {
 }
 
 // The Kubernetes API takes a job for the issue workflow only if GitHub signed that it is: agentbox's
-// workflow of this release, started by an issue event that the host's owner caused, in a repo the GitHub App
+// workflow of this release, started by an issue event or a comment that the host's owner caused, in a repo the GitHub App
 // is installed on. Others can run a job again, still in the owner's name, so only its first attempt counts.
 const issueWorkflow = 'github:issue-workflow'
+const replyWorkflow = 'github:reply-workflow'
 const repositoryClaim = 'github.com/repository'
 export const authentication = (host: string, owner: number, repositories: number[]) => ({
   apiVersion: 'apiserver.config.k8s.io/v1',
@@ -39,7 +40,7 @@ export const authentication = (host: string, owner: number, repositories: number
       issuer: { url: 'https://token.actions.githubusercontent.com', audiences: [`agentbox:${host}`] },
       claimValidationRules: [
         { expression: `claims.actor_id == '${owner}'`, message: 'the job was not started by the owner of the host' },
-        { expression: "claims.event_name == 'issues'", message: 'the job was not started by an issue' },
+        { expression: "claims.event_name in ['issues', 'issue_comment']", message: 'the job was not started by an issue or a comment' },
         { expression: "claims.run_attempt == '1'", message: 'the job was run again' },
         { expression: `claims.repository_id in [${repositories.map((id) => `'${id}'`).join(', ')}]`, message: 'the GitHub App of the host is not installed on the repo' },
         {
@@ -47,7 +48,7 @@ export const authentication = (host: string, owner: number, repositories: number
           message: `the job is not the issue workflow of agentbox v${version}`,
         },
       ],
-      claimMappings: { username: { expression: `'${issueWorkflow}'` }, extra: [{ key: repositoryClaim, valueExpression: 'claims.repository' }] },
+      claimMappings: { username: { expression: `claims.event_name == 'issues' ? '${issueWorkflow}' : '${replyWorkflow}'` }, extra: [{ key: repositoryClaim, valueExpression: 'claims.repository' }] },
     },
   ],
 })
@@ -188,7 +189,13 @@ export async function giveRunner(host: string): Promise<void> {
     const namespaces = [runnerControllerNamespace, runnerNamespace].map((name) => ({ apiVersion: 'v1', kind: 'Namespace', metadata: { name } }))
     cluster.run('kubectl', ['apply', '--server-side', '--force-conflicts', '--field-manager=agentbox', '-f', '-'], JSON.stringify({ apiVersion: 'v1', kind: 'List', items: [...namespaces, runnerNetwork(cluster), template] }))
     cluster.run('kubectl', ['delete', ...formerRules, '--ignore-not-found'])
-    installController(cluster, { github, issueWorkflow: { user: issueWorkflow, repositoryClaim } })
+    installController(cluster, {
+      github,
+      githubApi: api,
+      hostOwner: owner.login,
+      issueWorkflow: { user: issueWorkflow, repositoryClaim },
+      replyWorkflow: { user: replyWorkflow },
+    })
     if (!asRoot(copyAppKey)) fail(`${host} takes no issues: its runner did not get the key of its GitHub App`)
     install('arc', `gha-runner-scale-set-controller@${runnerControllerChart}`, runnerControllerNamespace, runnerControllerValues)
     install(host, `gha-runner-scale-set@${scaleSetChart}`, runnerNamespace, scaleSetValues(host, owner.login, organization))

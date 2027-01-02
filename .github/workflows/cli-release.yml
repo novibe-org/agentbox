@@ -33,7 +33,7 @@ jobs:
         if: steps.version.outputs.new == 'true'
         run: |
           image=ghcr.io/novibe-org/agentbox/session
-          docker build -t "$image:${TAG#v}" images/session
+          docker build -t "$image:${TAG#v}" -f images/session/Dockerfile .
           docker push "$image:${TAG#v}"
           echo "image=$(docker inspect --format '{{index .RepoDigests 0}}' "$image:${TAG#v}")" >> "$GITHUB_OUTPUT"
         env:

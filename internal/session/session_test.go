@@ -1,0 +1,155 @@
+package session
+
+import (
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+)
+
+const (
+	conversationUUID = "1b2c"
+	resume           = "--resume"
+	question1        = "question-1"
+	all              = "All"
+)
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func write(t *testing.T, dir, name, text string) {
+	t.Helper()
+	must(t, os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o700))
+	must(t, os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600))
+}
+
+func current(t *testing.T, workspaces, setup string) *Conversation {
+	t.Helper()
+	conversation, err := CurrentConversation("app-12", workspaces, setup, "https://10.43.0.1:443")
+	must(t, err)
+	return conversation
+}
+
+func TestKeepsOneConversationThroughRestarts(t *testing.T) {
+	workspaces, setup := t.TempDir(), t.TempDir()
+	started := current(t, workspaces, setup)
+	write(t, setup, questionFile, question1)
+	write(t, setup, replyFile, "All orders\n")
+	resumed := current(t, workspaces, setup)
+	if started.ID == "" || resumed.ID != started.ID {
+		t.Errorf("the conversation %q became %q", started.ID, resumed.ID)
+	}
+	if resumed.LastQuestion != question1 || resumed.Reply != "All orders" {
+		t.Errorf("the resumed session has %+v", resumed)
+	}
+}
+
+func TestTellsClaudeWhatHappenedSince(t *testing.T) {
+	cases := map[string]struct {
+		question, reply, transcript string
+		want                        []string
+	}{
+		"a new session":                {want: []string{"--session-id", conversationUUID, workOn}},
+		"a restart while it works":     {transcript: "{}", want: []string{resume, conversationUUID, restarted}},
+		"an open question":             {question: question1, transcript: "{}", want: []string{resume, conversationUUID}},
+		"a reply":                      {question: question1, reply: all, transcript: "{}", want: []string{resume, conversationUUID, "The developer replied on the issue to your question (question-1):\n\nAll"}},
+		"a restart after that reply":   {question: question1, reply: all, transcript: `{"text": "your question (question-1)"}`, want: []string{resume, conversationUUID, restarted}},
+		"the same reply to a next one": {question: "question-2", reply: all, transcript: `{"text": "your question (question-1)"}`, want: []string{resume, conversationUUID, "The developer replied on the issue to your question (question-2):\n\nAll"}},
+	}
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			config := t.TempDir()
+			if test.transcript != "" {
+				write(t, config, "projects/-workspaces-app-12/"+conversationUUID+".jsonl", test.transcript)
+			}
+			conversation := &Conversation{ID: conversationUUID, LastQuestion: test.question, Reply: test.reply}
+			arguments, err := conversation.ClaudeArguments(config, "session ask")
+			must(t, err)
+			if !slices.Equal(arguments[4:], test.want) {
+				t.Errorf("Claude Code starts with %q", arguments[4:])
+			}
+		})
+	}
+}
+
+func TestTrustsTheWorkspaceAndKeepsTheRest(t *testing.T) {
+	config := t.TempDir()
+	write(t, config, ".claude.json", `{"userID": 12345678901234567890, "projects": {"/workspaces/other": {"a": 1}, "/workspaces/app-12": {"b": 2}}}`)
+	must(t, TrustWorkspace(config, "/workspaces/app-12"))
+	text, err := os.ReadFile(filepath.Join(config, ".claude.json"))
+	must(t, err)
+	got := map[string]json.RawMessage{}
+	must(t, json.Unmarshal(text, &got))
+	projects := map[string]map[string]any{}
+	must(t, json.Unmarshal(got["projects"], &projects))
+	if string(got["userID"]) != "12345678901234567890" || projects["/workspaces/other"]["a"] != 1.0 || projects["/workspaces/app-12"]["b"] != 2.0 {
+		t.Errorf("something got lost: %s", text)
+	}
+	if projects["/workspaces/app-12"]["hasTrustDialogAccepted"] != true {
+		t.Errorf("the workspace is not trusted: %s", text)
+	}
+	if _, err := os.Stat(filepath.Join(config, ".claude.json.lock")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the lock is still there: %v", err)
+	}
+}
+
+func TestHandsTheQuestionOverWithoutTokens(t *testing.T) {
+	input := &HookInput{}
+	must(t, json.Unmarshal([]byte(`{"tool_use_id": "toolu_1", "tool_input": {"questions": [{"question": "Which orders?", "header": "Orders", "multiSelect": true,
+		"options": [{"label": "All", "description": "see sk-secret"}]}]}}`), input))
+	conversation := &Conversation{ID: conversationUUID, Session: "app-12"}
+	question := conversation.Question(input, []string{"", "sk-secret"})
+	if item := question.Spec.Questions[0]; item.Question != "Which orders?" || !item.MultiSelect || item.Options[0].Description != "see [token]" {
+		t.Errorf("the question is %+v", item)
+	}
+
+	attempts := 0
+	var body, authorization string
+	host := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if attempts++; attempts == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		sent, _ := io.ReadAll(r.Body)
+		body, authorization = r.URL.Path+" "+string(sent), r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write(sent)
+	}))
+	t.Cleanup(host.Close)
+	credentials := t.TempDir()
+	write(t, credentials, "token", "session-token")
+	write(t, credentials, "ca.crt", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: host.Certificate().Raw})))
+	conversation.KubernetesAPI = host.URL
+	must(t, conversation.HandOver(t.Context(), question, credentials))
+	if !strings.HasPrefix(body, "/apis/agentbox.novibe.org/v1alpha1/namespaces/default/questions {") || !strings.Contains(body, `"issue":"app-12"`) {
+		t.Errorf("the host got %s", body)
+	}
+	if authorization != "Bearer session-token" {
+		t.Errorf("the host got the identity %q", authorization)
+	}
+}
+
+func TestGivesUpWhenTheHostRefuses(t *testing.T) {
+	resource := schema.GroupResource{Resource: "questions"}
+	if isHostAway(apierrors.NewForbidden(resource, "question", errors.New("no"))) {
+		t.Error("it asks again although the host refused")
+	}
+	if !isHostAway(errors.New("connection refused")) || !isHostAway(apierrors.NewInternalError(errors.New("starting"))) {
+		t.Error("it gives up while the host restarts")
+	}
+}
