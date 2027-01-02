@@ -354,3 +354,37 @@ func TestDoesNotCallAReplacedIssueStarted(t *testing.T) {
 		t.Error("the replacement counts as started, with the session of the issue before it")
 	}
 }
+
+func TestLeavesASetupAloneThatWasReplacedMeanwhile(t *testing.T) {
+	issue := issue12(createHostNamespace(t))
+	must(t, api.Create(t.Context(), issue))
+	stopping := interceptor.NewClient(api, interceptor.Funcs{
+		Create: func(ctx context.Context, next client.WithWatch, object client.Object, options ...client.CreateOption) error {
+			if object.GetObjectKind().GroupVersionKind() == sandboxGVK {
+				return context.Canceled
+			}
+			return next.Create(ctx, object, options...)
+		},
+	})
+	if err := reconcile(t, stopping, issue); err == nil {
+		t.Fatal("the controller did not stop")
+	}
+	key := setupOf(issue)
+	another := &corev1.ConfigMap{Namespace: key.Namespace, Name: key.Name, Data: map[string]string{"setup.sh": "another"}}
+	replacing := interceptor.NewClient(api, interceptor.Funcs{
+		Update: func(ctx context.Context, next client.WithWatch, object client.Object, options ...client.UpdateOption) error {
+			must(t, next.Delete(ctx, &corev1.ConfigMap{Namespace: key.Namespace, Name: key.Name}))
+			must(t, next.Create(ctx, another))
+			return next.Update(ctx, object, options...)
+		},
+	})
+	if err := reconcile(t, replacing, issue); err == nil {
+		t.Error("the controller does not try again")
+	}
+
+	setup := &corev1.ConfigMap{}
+	must(t, api.Get(t.Context(), key, setup))
+	if got := setup.Data["setup.sh"]; got != "another" {
+		t.Errorf("the other session's setup is now %q", got)
+	}
+}

@@ -77,8 +77,8 @@ func (r *IssueReconciler) startSession(ctx context.Context, issue *agentboxv1alp
 			return err
 		}
 	}
-	hasSandbox, err := r.existsForIssue(ctx, issue, session.sandbox)
-	if err != nil || hasSandbox {
+	existingSandbox, err := r.findForIssue(ctx, issue, session.sandbox)
+	if err != nil || existingSandbox != nil {
 		return err
 	}
 	if err := r.createOrReplaceUnusedSetup(ctx, issue, session.setup); err != nil {
@@ -91,26 +91,27 @@ func (r *IssueReconciler) startSession(ctx context.Context, issue *agentboxv1alp
 }
 
 func (r *IssueReconciler) createOrReplaceUnusedSetup(ctx context.Context, issue *agentboxv1alpha1.Issue, setup *unstructured.Unstructured) error {
-	hasSetup, err := r.existsForIssue(ctx, issue, setup)
+	existing, err := r.findForIssue(ctx, issue, setup)
 	if err != nil {
 		return err
 	}
-	if hasSetup {
-		return r.Update(ctx, setup)
+	if existing == nil {
+		return r.Create(ctx, setup)
 	}
-	return r.Create(ctx, setup)
+	setup.SetResourceVersion(existing.GetResourceVersion())
+	return r.Update(ctx, setup)
 }
 
-func (r *IssueReconciler) existsForIssue(ctx context.Context, issue *agentboxv1alpha1.Issue, object *unstructured.Unstructured) (bool, error) {
+func (r *IssueReconciler) findForIssue(ctx context.Context, issue *agentboxv1alpha1.Issue, object *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 	existing := &unstructured.Unstructured{}
 	existing.SetGroupVersionKind(object.GroupVersionKind())
 	if err := r.APIReader.Get(ctx, client.ObjectKeyFromObject(object), existing); err != nil {
-		return false, client.IgnoreNotFound(err)
+		return nil, client.IgnoreNotFound(err)
 	}
 	if !metav1.IsControlledBy(existing, issue) {
-		return false, fmt.Errorf("%s %s: %w", object.GetKind(), object.GetName(), errNameTaken)
+		return nil, fmt.Errorf("%s %s: %w", object.GetKind(), object.GetName(), errNameTaken)
 	}
-	return true, nil
+	return existing, nil
 }
 
 func (r *IssueReconciler) recordSessionStartedCondition(ctx context.Context, issue *agentboxv1alpha1.Issue, startErr error) error {
