@@ -298,6 +298,8 @@ When('{string} files issue {int} {string} on "acme\\/app" with the label {string
   assert.equal(create(this, { ...owner, run_attempt: '2' }, issues, ours).code, 401)
   assert.equal(create(this, { ...owner, repository: 'acme/billing', repository_id: String(repositoryId('acme/billing')) }, issues, ours).code, 401)
   assert.match(create(this, owner, issues, issueResource('billing-13', `${this.github.api}/acme/billing/issues/13`)).message, /the issue is not of the repo GitHub signed the job for/)
+  const undeletable = { ...ours, metadata: { ...ours.metadata, finalizers: ['acme.test/never'] } }
+  assert.match(create(this, owner, issues, undeletable).message, /a job does not decide when the issue is deleted/)
   assert.equal(create(this, owner, sandboxes, root).code, 403)
 
   // Nor from a repo the app is no longer on, once the host is updated; that takes no restart.

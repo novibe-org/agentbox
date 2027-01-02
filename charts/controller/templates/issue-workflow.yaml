@@ -46,6 +46,8 @@ spec:
         object.spec.url.startsWith({{ printf "%s/" .Values.github | toJson }} +
         request.userInfo.extra['{{ required "issueWorkflow.repositoryClaim is required" .Values.issueWorkflow.repositoryClaim }}'][0] + '/issues/')
       message: the issue is not of the repo GitHub signed the job for
+    - expression: "!has(object.metadata.finalizers) && !has(object.metadata.ownerReferences)"
+      message: a job does not decide when the issue is deleted
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

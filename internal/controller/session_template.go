@@ -13,8 +13,9 @@ import (
 
 // The session's setup is a ConfigMap, where charts/session/setup.sh finds the issue as a file.
 const (
-	setupKind = "ConfigMap"
-	issueFile = "issue.md"
+	setupKind   = "ConfigMap"
+	issueFile   = "issue.md"
+	sandboxKind = "Sandbox"
 )
 
 // What the CLI leaves in the session template for an issue's own values.
@@ -24,29 +25,36 @@ const (
 	numberPlaceholder     = "agentbox-issue-number"
 )
 
-// sessionObjects fills the host's session template in for an issue. The issue's text goes in last, as data.
-func sessionObjects(template string, issue *agentboxv1alpha1.Issue) ([]*unstructured.Unstructured, error) {
+// session is a session of the host as Kubernetes objects.
+type session struct {
+	setup, sandbox *unstructured.Unstructured
+}
+
+// sessionFor fills the host's session template in for an issue. The issue's text goes in last, as data.
+func sessionFor(issue *agentboxv1alpha1.Issue, template string) (session, error) {
 	repository, number, err := repositoryAndNumber(issue.Spec.URL)
 	if err != nil {
-		return nil, err
+		return session{}, err
 	}
 	var contents []map[string]any
 	if err := json.Unmarshal([]byte(template), &contents); err != nil {
-		return nil, fmt.Errorf("the session template is no list of objects: %w", err)
+		return session{}, fmt.Errorf("the session template is no list of objects: %w", err)
 	}
 	issueValues := strings.NewReplacer(sessionPlaceholder, issue.Name, repositoryPlaceholder, repository, numberPlaceholder, number)
-	objects := make([]*unstructured.Unstructured, 0, len(contents))
+	objects := map[string]*unstructured.Unstructured{}
 	for _, content := range contents {
 		object := &unstructured.Unstructured{Object: withReplacedStrings(content, issueValues).(map[string]any)}
-		if object.GetKind() == setupKind {
-			text := fmt.Sprintf("# %s\n\n%s\n", issue.Spec.Title, issue.Spec.Body)
-			if err := unstructured.SetNestedField(object.Object, text, "data", issueFile); err != nil {
-				return nil, fmt.Errorf("the session template has a ConfigMap without data: %w", err)
-			}
-		}
-		objects = append(objects, object)
+		objects[object.GetKind()] = object
 	}
-	return objects, nil
+	filled := session{setup: objects[setupKind], sandbox: objects[sandboxKind]}
+	if filled.setup == nil || filled.sandbox == nil {
+		return session{}, fmt.Errorf("the session template needs a %s and a %s", setupKind, sandboxKind)
+	}
+	text := fmt.Sprintf("# %s\n\n%s\n", issue.Spec.Title, issue.Spec.Body)
+	if err := unstructured.SetNestedField(filled.setup.Object, text, "data", issueFile); err != nil {
+		return session{}, fmt.Errorf("the setup in the session template has no data: %w", err)
+	}
+	return filled, nil
 }
 
 func withReplacedStrings(value any, replacer *strings.Replacer) any {

@@ -25,8 +25,8 @@ import (
 )
 
 var (
-	api         client.WithWatch
-	sandboxKind = schema.GroupVersionKind{Group: "agents.x-k8s.io", Version: "v1beta1", Kind: "Sandbox"}
+	api        client.WithWatch
+	sandboxGVK = schema.GroupVersionKind{Group: "agents.x-k8s.io", Version: "v1beta1", Kind: "Sandbox"}
 )
 
 const template = `[
@@ -72,13 +72,13 @@ func runWithAPI(m *testing.M) int {
 func sandboxDefinition() *apiextensionsv1.CustomResourceDefinition {
 	anything := true
 	return &apiextensionsv1.CustomResourceDefinition{
-		Name: "sandboxes." + sandboxKind.Group,
+		Name: "sandboxes." + sandboxGVK.Group,
 		Spec: apiextensionsv1.CustomResourceDefinitionSpec{
-			Group: sandboxKind.Group,
-			Names: apiextensionsv1.CustomResourceDefinitionNames{Kind: sandboxKind.Kind, Plural: "sandboxes"},
+			Group: sandboxGVK.Group,
+			Names: apiextensionsv1.CustomResourceDefinitionNames{Kind: sandboxGVK.Kind, Plural: "sandboxes"},
 			Scope: apiextensionsv1.NamespaceScoped,
 			Versions: []apiextensionsv1.CustomResourceDefinitionVersion{{
-				Name: sandboxKind.Version, Served: true, Storage: true,
+				Name: sandboxGVK.Version, Served: true, Storage: true,
 				Schema: &apiextensionsv1.CustomResourceValidation{OpenAPIV3Schema: &apiextensionsv1.JSONSchemaProps{
 					Type: "object", XPreserveUnknownFields: &anything,
 				}},
@@ -110,6 +110,10 @@ func issue12(namespace string) *agentboxv1alpha1.Issue {
 	}
 }
 
+func setupOf(issue *agentboxv1alpha1.Issue) client.ObjectKey {
+	return client.ObjectKey{Namespace: issue.Namespace, Name: issue.Name + "-setup"}
+}
+
 func reconcile(t *testing.T, through client.Client, issue *agentboxv1alpha1.Issue) error {
 	t.Helper()
 	reconciler := &IssueReconciler{Client: through, APIReader: through}
@@ -120,7 +124,7 @@ func reconcile(t *testing.T, through client.Client, issue *agentboxv1alpha1.Issu
 // sandbox is the session of issue 12.
 func sandbox(namespace string) *unstructured.Unstructured {
 	object := &unstructured.Unstructured{}
-	object.SetGroupVersionKind(sandboxKind)
+	object.SetGroupVersionKind(sandboxGVK)
 	object.SetNamespace(namespace)
 	object.SetName("app-12")
 	return object
@@ -156,7 +160,7 @@ func TestStartsTheSessionWithTheIssue(t *testing.T) {
 		t.Errorf("the session has %s, not %s", got, want)
 	}
 	setup := &corev1.ConfigMap{}
-	must(t, api.Get(t.Context(), client.ObjectKey{Namespace: issue.Namespace, Name: "app-12-setup"}, setup))
+	must(t, api.Get(t.Context(), setupOf(issue), setup))
 	if got, want := setup.Data[issueFile], "# Export orders as CSV\n\n"+issue.Spec.Body+"\n"; got != want {
 		t.Errorf("the session gets the issue %q, not %q", got, want)
 	}
@@ -210,7 +214,7 @@ func TestCarriesOnWhereItStopped(t *testing.T) {
 				t.Errorf("the issue says: %s", condition.Message)
 			}
 			sessions := &unstructured.UnstructuredList{}
-			sessions.SetGroupVersionKind(sandboxKind)
+			sessions.SetGroupVersionKind(sandboxGVK)
 			must(t, api.List(t.Context(), sessions, client.InNamespace(issue.Namespace)))
 			if len(sessions.Items) != 1 {
 				t.Errorf("there are %d sessions", len(sessions.Items))
@@ -287,5 +291,70 @@ func TestRefusesWhatIsNoIssue(t *testing.T) {
 		if err := api.Create(t.Context(), issue); !apierrors.IsInvalid(err) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestUsesOneTemplateWhenItChangesHalfway(t *testing.T) {
+	issue := issue12(createHostNamespace(t))
+	must(t, api.Create(t.Context(), issue))
+	stopping := interceptor.NewClient(api, interceptor.Funcs{
+		Create: func(ctx context.Context, next client.WithWatch, object client.Object, options ...client.CreateOption) error {
+			if object.GetObjectKind().GroupVersionKind() == sandboxGVK {
+				return context.Canceled
+			}
+			return next.Create(ctx, object, options...)
+		},
+	})
+	if err := reconcile(t, stopping, issue); err == nil {
+		t.Fatal("the controller did not stop")
+	}
+	changed := &corev1.ConfigMap{}
+	must(t, api.Get(t.Context(), client.ObjectKey{Namespace: issue.Namespace, Name: templateName}, changed))
+	changed.Data[templateKey] = fmt.Sprintf(template, "second")
+	must(t, api.Update(t.Context(), changed))
+	must(t, reconcile(t, api, issue))
+
+	setup := &corev1.ConfigMap{}
+	must(t, api.Get(t.Context(), setupOf(issue), setup))
+	if got := setup.Data["setup.sh"]; got != "echo second" {
+		t.Errorf("the new session has the setup %q of the old template", got)
+	}
+}
+
+func TestGivesAnotherSessionOfThatNameNoSetup(t *testing.T) {
+	issue := issue12(createHostNamespace(t))
+	must(t, api.Create(t.Context(), sandbox(issue.Namespace)))
+	must(t, api.Create(t.Context(), issue))
+	if err := reconcile(t, api, issue); err == nil {
+		t.Error("the controller does not try again")
+	}
+
+	setup := &corev1.ConfigMap{}
+	err := api.Get(t.Context(), setupOf(issue), setup)
+	if !apierrors.IsNotFound(err) {
+		t.Errorf("the other session now has the issue's setup: %v", err)
+	}
+}
+
+func TestDoesNotCallAReplacedIssueStarted(t *testing.T) {
+	issue := issue12(createHostNamespace(t))
+	must(t, api.Create(t.Context(), issue))
+	replacement := issue12(issue.Namespace)
+	replacing := interceptor.NewClient(api, interceptor.Funcs{
+		Create: func(ctx context.Context, next client.WithWatch, object client.Object, options ...client.CreateOption) error {
+			if object.GetObjectKind().GroupVersionKind() == sandboxGVK {
+				must(t, next.Delete(ctx, issue))
+				must(t, next.Create(ctx, replacement))
+			}
+			return next.Create(ctx, object, options...)
+		},
+	})
+	if err := reconcile(t, replacing, issue); err == nil {
+		t.Error("the controller does not try again")
+	}
+
+	must(t, api.Get(t.Context(), client.ObjectKeyFromObject(replacement), replacement))
+	if meta.IsStatusConditionTrue(replacement.Status.Conditions, "SessionStarted") {
+		t.Error("the replacement counts as started, with the session of the issue before it")
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -44,7 +43,7 @@ type IssueReconciler struct {
 // +kubebuilder:rbac:groups=agentbox.novibe.org,namespace=default,resources=issues,verbs=get;list;watch
 // +kubebuilder:rbac:groups=agentbox.novibe.org,namespace=default,resources=issues/status,verbs=patch
 // +kubebuilder:rbac:groups=agentbox.novibe.org,namespace=default,resources=issues/finalizers,verbs=update
-// +kubebuilder:rbac:groups="",namespace=default,resources=configmaps,verbs=get;create
+// +kubebuilder:rbac:groups="",namespace=default,resources=configmaps,verbs=get;create;update
 // +kubebuilder:rbac:groups=agents.x-k8s.io,namespace=default,resources=sandboxes,verbs=get;create
 
 // Reconcile starts the session of an issue, unless it was started before: one that is gone is not started again.
@@ -69,45 +68,62 @@ func (r *IssueReconciler) startSession(ctx context.Context, issue *agentboxv1alp
 	if err := r.APIReader.Get(ctx, types.NamespacedName{Namespace: issue.Namespace, Name: templateName}, template); err != nil {
 		return fmt.Errorf("reading the session template: %w", err)
 	}
-	objects, err := sessionObjects(template.Data[templateKey], issue)
+	session, err := sessionFor(issue, template.Data[templateKey])
 	if err != nil {
 		return err
 	}
-	for _, object := range objects {
-		if err := r.createOwnedIfMissing(ctx, issue, object); err != nil {
-			return fmt.Errorf("creating %s %s: %w", object.GetKind(), object.GetName(), err)
+	for _, object := range []*unstructured.Unstructured{session.setup, session.sandbox} {
+		object.SetNamespace(issue.Namespace)
+		if err := ctrl.SetControllerReference(issue, object, r.Scheme()); err != nil {
+			return err
 		}
+	}
+	// The setup comes before the sandbox, so a sandbox of this issue has the setup it was made with.
+	started, err := r.isCreatedFor(ctx, issue, session.sandbox)
+	if err != nil || started {
+		return err
+	}
+	if err := r.createOrReplace(ctx, issue, session.setup); err != nil {
+		return fmt.Errorf("creating the setup %s: %w", session.setup.GetName(), err)
+	}
+	if err := r.Create(ctx, session.sandbox); err != nil {
+		return fmt.Errorf("creating the sandbox %s: %w", session.sandbox.GetName(), err)
 	}
 	return nil
 }
 
-// createOwnedIfMissing leaves an object alone that is there already: the controller stopped before it could record it.
-func (r *IssueReconciler) createOwnedIfMissing(ctx context.Context, issue *agentboxv1alpha1.Issue, object *unstructured.Unstructured) error {
-	object.SetNamespace(issue.Namespace)
-	if err := ctrl.SetControllerReference(issue, object, r.Scheme()); err != nil {
+// createOrReplace leaves no setup of an earlier template to a session that did not start with it.
+func (r *IssueReconciler) createOrReplace(ctx context.Context, issue *agentboxv1alpha1.Issue, setup *unstructured.Unstructured) error {
+	created, err := r.isCreatedFor(ctx, issue, setup)
+	if err != nil {
 		return err
 	}
-	err := r.Create(ctx, object)
-	if !apierrors.IsAlreadyExists(err) {
-		return err
+	if created {
+		return r.Update(ctx, setup)
 	}
+	return r.Create(ctx, setup)
+}
+
+// isCreatedFor fails when an object of that name is there, but belongs to something else.
+func (r *IssueReconciler) isCreatedFor(ctx context.Context, issue *agentboxv1alpha1.Issue, object *unstructured.Unstructured) (bool, error) {
 	existing := &unstructured.Unstructured{}
 	existing.SetGroupVersionKind(object.GroupVersionKind())
 	if err := r.APIReader.Get(ctx, client.ObjectKeyFromObject(object), existing); err != nil {
-		return err
+		return false, client.IgnoreNotFound(err)
 	}
 	if !metav1.IsControlledBy(existing, issue) {
-		return errNameTaken
+		return false, fmt.Errorf("%s %s: %w", object.GetKind(), object.GetName(), errNameTaken)
 	}
-	return nil
+	return true, nil
 }
 
 func (r *IssueReconciler) recordSessionStartedCondition(ctx context.Context, issue *agentboxv1alpha1.Issue, startErr error) error {
-	before := issue.DeepCopy()
+	// An issue that was deleted and filed again under this name has a session of its own to start.
+	unchanged := client.MergeFromWithOptions(issue.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	if !meta.SetStatusCondition(&issue.Status.Conditions, sessionStartedCondition(issue.Generation, startErr)) {
 		return nil
 	}
-	return client.IgnoreNotFound(r.Status().Patch(ctx, issue, client.MergeFrom(before)))
+	return client.IgnoreNotFound(r.Status().Patch(ctx, issue, unchanged))
 }
 
 func sessionStartedCondition(generation int64, startErr error) metav1.Condition {

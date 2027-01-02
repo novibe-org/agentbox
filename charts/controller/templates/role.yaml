@@ -12,6 +12,7 @@ rules:
   verbs:
   - create
   - get
+  - update
 - apiGroups:
   - agentbox.novibe.org
   resources:
