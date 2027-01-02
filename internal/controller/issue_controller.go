@@ -37,8 +37,8 @@ var errNameTaken = errors.New("the name belongs to another session")
 // IssueReconciler starts the session of each issue, once.
 type IssueReconciler struct {
 	client.Client
-	// Reader reads from the API itself, so the controller keeps no copy of every ConfigMap.
-	Reader client.Reader
+	// APIReader reads from the API itself, so the controller keeps no copy of every ConfigMap.
+	APIReader client.Reader
 }
 
 // +kubebuilder:rbac:groups=agentbox.novibe.org,namespace=default,resources=issues,verbs=get;list;watch
@@ -57,12 +57,12 @@ func (r *IssueReconciler) Reconcile(ctx context.Context, request ctrl.Request) (
 		return ctrl.Result{}, nil
 	}
 	startErr := r.startSession(ctx, issue)
-	return ctrl.Result{}, errors.Join(startErr, r.record(ctx, issue, startErr))
+	return ctrl.Result{}, errors.Join(startErr, r.recordSessionStarted(ctx, issue, startErr))
 }
 
 func (r *IssueReconciler) startSession(ctx context.Context, issue *agentboxv1alpha1.Issue) error {
 	template := &corev1.ConfigMap{}
-	if err := r.Reader.Get(ctx, types.NamespacedName{Namespace: issue.Namespace, Name: templateName}, template); err != nil {
+	if err := r.APIReader.Get(ctx, types.NamespacedName{Namespace: issue.Namespace, Name: templateName}, template); err != nil {
 		return fmt.Errorf("reading the session template: %w", err)
 	}
 	objects, err := sessionObjects(template.Data[templateKey], issue)
@@ -70,15 +70,15 @@ func (r *IssueReconciler) startSession(ctx context.Context, issue *agentboxv1alp
 		return err
 	}
 	for _, object := range objects {
-		if err := r.createOwned(ctx, issue, object); err != nil {
+		if err := r.createOwnedIfMissing(ctx, issue, object); err != nil {
 			return fmt.Errorf("creating %s %s: %w", object.GetKind(), object.GetName(), err)
 		}
 	}
 	return nil
 }
 
-// createOwned leaves an object alone that is there already: the controller stopped before it could record it.
-func (r *IssueReconciler) createOwned(ctx context.Context, issue *agentboxv1alpha1.Issue, object *unstructured.Unstructured) error {
+// createOwnedIfMissing leaves an object alone that is there already: the controller stopped before it could record it.
+func (r *IssueReconciler) createOwnedIfMissing(ctx context.Context, issue *agentboxv1alpha1.Issue, object *unstructured.Unstructured) error {
 	object.SetNamespace(issue.Namespace)
 	if err := ctrl.SetControllerReference(issue, object, r.Scheme()); err != nil {
 		return err
@@ -89,7 +89,7 @@ func (r *IssueReconciler) createOwned(ctx context.Context, issue *agentboxv1alph
 	}
 	existing := &unstructured.Unstructured{}
 	existing.SetGroupVersionKind(object.GroupVersionKind())
-	if err := r.Reader.Get(ctx, client.ObjectKeyFromObject(object), existing); err != nil {
+	if err := r.APIReader.Get(ctx, client.ObjectKeyFromObject(object), existing); err != nil {
 		return err
 	}
 	if !metav1.IsControlledBy(existing, issue) {
@@ -98,27 +98,25 @@ func (r *IssueReconciler) createOwned(ctx context.Context, issue *agentboxv1alph
 	return nil
 }
 
-func (r *IssueReconciler) record(ctx context.Context, issue *agentboxv1alpha1.Issue, startErr error) error {
-	condition := metav1.Condition{
-		Type:               agentboxv1alpha1.ConditionSessionStarted,
-		Status:             metav1.ConditionTrue,
-		Reason:             reasonStarted,
-		Message:            "The session was started",
-		ObservedGeneration: issue.Generation,
-	}
-	if startErr != nil {
-		condition.Status = metav1.ConditionFalse
-		condition.Reason = reasonFailed
-		condition.Message = startErr.Error()
-	}
-	if errors.Is(startErr, errNameTaken) {
-		condition.Reason = reasonNameTaken
-	}
+func (r *IssueReconciler) recordSessionStarted(ctx context.Context, issue *agentboxv1alpha1.Issue, startErr error) error {
 	before := issue.DeepCopy()
-	if !meta.SetStatusCondition(&issue.Status.Conditions, condition) {
+	if !meta.SetStatusCondition(&issue.Status.Conditions, sessionStartedCondition(issue.Generation, startErr)) {
 		return nil
 	}
 	return client.IgnoreNotFound(r.Status().Patch(ctx, issue, client.MergeFrom(before)))
+}
+
+func sessionStartedCondition(generation int64, startErr error) metav1.Condition {
+	condition := metav1.Condition{Type: agentboxv1alpha1.ConditionSessionStarted, ObservedGeneration: generation}
+	if startErr == nil {
+		condition.Status, condition.Reason, condition.Message = metav1.ConditionTrue, reasonStarted, "The session was started"
+		return condition
+	}
+	condition.Status, condition.Reason, condition.Message = metav1.ConditionFalse, reasonFailed, startErr.Error()
+	if errors.Is(startErr, errNameTaken) {
+		condition.Reason = reasonNameTaken
+	}
+	return condition
 }
 
 // SetupWithManager has the manager call the reconciler for each new issue.

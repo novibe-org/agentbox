@@ -140,7 +140,7 @@ Given('"acme\\/app" has issue {int} {string}', function (number, title) {
   fileIssue(this, number, title)
 })
 
-const controller = (replicas) => {
+const scaleController = (replicas) => {
   succeeded(kubectl(['-n', 'agentbox-system', 'scale', 'deployment/agentbox-controller', `--replicas=${replicas}`]))
   succeeded(kubectl(['-n', 'agentbox-system', 'rollout', 'status', 'deployment/agentbox-controller', '--timeout=3m']))
 }
@@ -149,7 +149,7 @@ const sessions = () => succeeded(kubectl(['get', 'sandboxes', '-o', 'name'])).st
 // The controller takes an issue within milliseconds, so it stops first: the host goes down in between.
 Given('{string} put the label {string} on issue {int} {string} of "acme\\/app"', function (login, name, number, title) {
   fileIssue(this, number, title)
-  controller(0)
+  scaleController(0)
   succeeded(kubectl(['-n', 'agentbox-system', 'wait', 'pod', '-l', 'app.kubernetes.io/name=agentbox-controller', '--for=delete', '--timeout=1m']))
   label(this, login, name, this.issue)
   assert.equal(this.run.status, 0, `the job failed:\n${log(this)}`)
@@ -160,7 +160,7 @@ When('{string} restarts before it has started session {string}', function (_host
   succeeded(spawnSync('sudo', ['systemctl', 'restart', 'k3s'], { encoding: 'utf8' }))
   const answers = 'until k3s kubectl get --raw /readyz >/dev/null 2>&1; do sleep 1; done'
   succeeded(spawnSync('sudo', ['timeout', '180', 'sh', '-c', answers], { encoding: 'utf8' }))
-  controller(1)
+  scaleController(1)
 })
 
 Then('issue {int} has one comment by "acme-agent" that NoVibe has started', function (number) {

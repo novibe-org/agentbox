@@ -50,8 +50,8 @@ func run(namespace, probeAddress string) error {
 	if err != nil {
 		return err
 	}
-	issues := &controller.IssueReconciler{Client: manager.GetClient(), Reader: manager.GetAPIReader()}
-	if err := issues.SetupWithManager(manager); err != nil {
+	issueReconciler := &controller.IssueReconciler{Client: manager.GetClient(), APIReader: manager.GetAPIReader()}
+	if err := issueReconciler.SetupWithManager(manager); err != nil {
 		return err
 	}
 	if err := manager.AddHealthzCheck("healthz", healthz.Ping); err != nil {

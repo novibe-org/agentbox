@@ -1,6 +1,6 @@
 import { version } from '../package.json'
 import { fail, succeeds } from '../lib/process.ts'
-import { installController, sessionTemplate } from './chart.ts'
+import { apiGroup, installController, sessionTemplate } from './chart.ts'
 import { withCluster, type Cluster } from './cluster.ts'
 import { api, coAuthor, developerLogin, get, hasGitHubApp } from './github.ts'
 import { publicKey } from './session.ts'
@@ -8,21 +8,21 @@ import { publicKey } from './session.ts'
 const github = process.env.GITHUB_SERVER_URL || 'https://github.com'
 
 const charts = 'oci://ghcr.io/actions/actions-runner-controller-charts'
-const controllerVersion = '0.15.1'
-const controllerChart = 'sha256:c2497a6dedaaa723322abfe9ea2f5a81b9b8fbb90b38e45d7835b6c7629a3aae'
-const controllerImage = 'sha256:4b51a20db717b194e2f3fa96cfe2ddcb21602811f79053c75fd1a383517b9f90'
+const runnerControllerVersion = '0.15.1'
+const runnerControllerChart = 'sha256:c2497a6dedaaa723322abfe9ea2f5a81b9b8fbb90b38e45d7835b6c7629a3aae'
+const runnerControllerImage = 'sha256:4b51a20db717b194e2f3fa96cfe2ddcb21602811f79053c75fd1a383517b9f90'
 const scaleSetChart = 'sha256:2ae7e43db61047aa3c4182e73c8f58ace35e796fa07d41b64fb3c39e81e1f365'
 const runnerImage = 'ghcr.io/actions/actions-runner:2.339.1@sha256:c42d2486c3e48af611257202bf1616cceaa916d5b56d5a1c84a5a138d206e84f'
 
-const controllerNamespace = 'arc-systems'
+const runnerControllerNamespace = 'arc-systems'
 const runnerNamespace = 'arc-runners'
-const controllerAccount = 'arc'
+const runnerControllerAccount = 'arc'
 
 // It sees the runners' namespace only, so not the sessions' Secrets.
-const controllerValues = {
-  fullnameOverride: controllerAccount,
-  image: { tag: `${controllerVersion}@${controllerImage}` },
-  serviceAccount: { name: controllerAccount },
+const runnerControllerValues = {
+  fullnameOverride: runnerControllerAccount,
+  image: { tag: `${runnerControllerVersion}@${runnerControllerImage}` },
+  serviceAccount: { name: runnerControllerAccount },
   flags: { watchSingleNamespace: runnerNamespace },
 }
 
@@ -101,7 +101,7 @@ const admission = [
     metadata: { name: 'issue-workflow' },
     spec: {
       failurePolicy: 'Fail',
-      matchConstraints: { resourceRules: [{ apiGroups: ['agentbox.novibe.org'], apiVersions: ['*'], operations: ['CREATE'], resources: ['issues'] }] },
+      matchConstraints: { resourceRules: [{ apiGroups: [apiGroup], apiVersions: ['*'], operations: ['CREATE'], resources: ['issues'] }] },
       matchConditions: [{ name: 'issue-workflow', expression: `request.userInfo.username == '${issueWorkflow}'` }],
       validations: [
         {
@@ -125,7 +125,7 @@ const permissions = [
     apiVersion: 'rbac.authorization.k8s.io/v1',
     kind: 'Role',
     metadata: { name: 'issue-workflow' },
-    rules: [{ apiGroups: ['agentbox.novibe.org'], resources: ['issues'], verbs: ['create'] }],
+    rules: [{ apiGroups: [apiGroup], resources: ['issues'], verbs: ['create'] }],
   },
   {
     apiVersion: 'rbac.authorization.k8s.io/v1',
@@ -167,7 +167,7 @@ const scaleSetValues = (host: string, owner: string, organization: string) => ({
   runnerScaleSetName: host,
   maxRunners: 2,
   scaleSetLabels: [`agentbox-${owner}`],
-  controllerServiceAccount: { namespace: controllerNamespace, name: controllerAccount },
+  controllerServiceAccount: { namespace: runnerControllerNamespace, name: runnerControllerAccount },
   template: {
     spec: {
       runtimeClassName: 'sysbox-runc',
@@ -221,11 +221,11 @@ export async function giveRunner(host: string): Promise<void> {
       cluster.run('helm', ['upgrade', '--install', release, `${charts}/${chart}`, '--namespace', namespace, '--wait', '--timeout', '5m', '-f', '-'], JSON.stringify(values))
     const session = sessionTemplate(cluster, sessionValues, github, api)
     const template = { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'issue-session' }, data: { 'session.json': JSON.stringify(session) } }
-    const namespaces = [controllerNamespace, runnerNamespace].map((name) => ({ apiVersion: 'v1', kind: 'Namespace', metadata: { name } }))
+    const namespaces = [runnerControllerNamespace, runnerNamespace].map((name) => ({ apiVersion: 'v1', kind: 'Namespace', metadata: { name } }))
     cluster.run('kubectl', ['apply', '--server-side', '--force-conflicts', '--field-manager=agentbox', '-f', '-'], JSON.stringify({ apiVersion: 'v1', kind: 'List', items: [...namespaces, runnerNetwork(cluster), ...admission, ...permissions, template] }))
     installController(cluster)
     if (!asRoot(copyAppKey)) fail(`${host} takes no issues: its runner did not get the key of its GitHub App`)
-    install('arc', `gha-runner-scale-set-controller@${controllerChart}`, controllerNamespace, controllerValues)
+    install('arc', `gha-runner-scale-set-controller@${runnerControllerChart}`, runnerControllerNamespace, runnerControllerValues)
     install(host, `gha-runner-scale-set@${scaleSetChart}`, runnerNamespace, scaleSetValues(host, owner.login, organization))
     const listening = ['wait', `autoscalingrunnerset/${host}`, '--namespace', runnerNamespace, '--for=jsonpath={.status.phase}=Running', '--timeout=3m']
     if (cluster.attempt('kubectl', listening).status !== 0) {

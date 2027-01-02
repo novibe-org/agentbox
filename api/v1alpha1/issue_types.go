@@ -16,21 +16,17 @@ type IssueSpec struct {
 	// +kubebuilder:validation:Pattern=`^https?://[A-Za-z0-9.:-]+/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/issues/[1-9][0-9]*$`
 	URL string `json:"url"`
 
-	// title of the issue.
 	// +required
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=1024
 	Title string `json:"title"`
 
-	// body is the issue's text, in Markdown.
 	// +optional
 	// +kubebuilder:validation:MaxLength=262144
 	Body string `json:"body,omitempty"`
 }
 
-// IssueStatus is what was done for an issue.
 type IssueStatus struct {
-	// conditions of the issue, of the type SessionStarted.
 	// +listType=map
 	// +listMapKey=type
 	// +optional
@@ -55,7 +51,6 @@ type Issue struct {
 	Status IssueStatus `json:"status,omitempty"`
 }
 
-// IssueList is a list of issues.
 // +kubebuilder:object:root=true
 type IssueList struct {
 	metav1.TypeMeta `json:",inline"`

@@ -52,7 +52,11 @@ func runWithAPI(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	defer func() { _ = environment.Stop() }()
+	defer func() {
+		if err := environment.Stop(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+	}()
 	if err := agentboxv1alpha1.AddToScheme(scheme.Scheme); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -83,14 +87,14 @@ func sandboxDefinition() *apiextensionsv1.CustomResourceDefinition {
 	}
 }
 
-// host is a namespace with a session template, so that no test sees another's sessions.
-func host(t *testing.T) string {
+// createHostNamespace makes a namespace with a session template, so that no test sees another's sessions.
+func createHostNamespace(t *testing.T) string {
 	t.Helper()
 	namespace := &corev1.Namespace{GenerateName: "host-"}
 	must(t, api.Create(t.Context(), namespace))
 	must(t, api.Create(t.Context(), &corev1.ConfigMap{
 		Namespace: namespace.Name, Name: templateName,
-		Data: map[string]string{"session.json": fmt.Sprintf(template, "first")},
+		Data: map[string]string{templateKey: fmt.Sprintf(template, "first")},
 	}))
 	return namespace.Name
 }
@@ -108,7 +112,7 @@ func issue12(namespace string) *agentboxv1alpha1.Issue {
 
 func reconcile(t *testing.T, through client.Client, issue *agentboxv1alpha1.Issue) error {
 	t.Helper()
-	reconciler := &IssueReconciler{Client: through, Reader: through}
+	reconciler := &IssueReconciler{Client: through, APIReader: through}
 	_, err := reconciler.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(issue)})
 	return err
 }
@@ -122,7 +126,7 @@ func sandbox(namespace string) *unstructured.Unstructured {
 	return object
 }
 
-func started(t *testing.T, issue *agentboxv1alpha1.Issue) *metav1.Condition {
+func getSessionStarted(t *testing.T, issue *agentboxv1alpha1.Issue) *metav1.Condition {
 	t.Helper()
 	must(t, api.Get(t.Context(), client.ObjectKeyFromObject(issue), issue))
 	condition := meta.FindStatusCondition(issue.Status.Conditions, "SessionStarted")
@@ -140,7 +144,7 @@ func must(t *testing.T, err error) {
 }
 
 func TestStartsTheSessionWithTheIssue(t *testing.T) {
-	issue := issue12(host(t))
+	issue := issue12(createHostNamespace(t))
 	must(t, api.Create(t.Context(), issue))
 	must(t, reconcile(t, api, issue))
 
@@ -153,7 +157,7 @@ func TestStartsTheSessionWithTheIssue(t *testing.T) {
 	}
 	setup := &corev1.ConfigMap{}
 	must(t, api.Get(t.Context(), client.ObjectKey{Namespace: issue.Namespace, Name: "app-12-setup"}, setup))
-	if got, want := setup.Data["issue.md"], "# Export orders as CSV\n\n"+issue.Spec.Body+"\n"; got != want {
+	if got, want := setup.Data[issueFile], "# Export orders as CSV\n\n"+issue.Spec.Body+"\n"; got != want {
 		t.Errorf("the session gets the issue %q, not %q", got, want)
 	}
 	for _, object := range []client.Object{session, setup} {
@@ -161,13 +165,13 @@ func TestStartsTheSessionWithTheIssue(t *testing.T) {
 			t.Errorf("%s is not deleted with its issue", object.GetName())
 		}
 	}
-	if condition := started(t, issue); condition.Status != metav1.ConditionTrue {
+	if condition := getSessionStarted(t, issue); condition.Status != metav1.ConditionTrue {
 		t.Errorf("the issue says: %s", condition.Message)
 	}
 }
 
 func TestDoesNotStartASessionAgainThatIsGone(t *testing.T) {
-	issue := issue12(host(t))
+	issue := issue12(createHostNamespace(t))
 	must(t, api.Create(t.Context(), issue))
 	must(t, reconcile(t, api, issue))
 	must(t, api.Delete(t.Context(), sandbox(issue.Namespace)))
@@ -183,7 +187,7 @@ func TestDoesNotStartASessionAgainThatIsGone(t *testing.T) {
 func TestCarriesOnWhereItStopped(t *testing.T) {
 	for _, last := range []string{"ConfigMap", "Sandbox"} {
 		t.Run(last, func(t *testing.T) {
-			issue := issue12(host(t))
+			issue := issue12(createHostNamespace(t))
 			must(t, api.Create(t.Context(), issue))
 			stopped := false
 			stopping := interceptor.NewClient(api, interceptor.Funcs{
@@ -202,7 +206,7 @@ func TestCarriesOnWhereItStopped(t *testing.T) {
 				t.Fatal("the controller did not stop")
 			}
 			must(t, reconcile(t, api, issue))
-			if condition := started(t, issue); condition.Status != metav1.ConditionTrue {
+			if condition := getSessionStarted(t, issue); condition.Status != metav1.ConditionTrue {
 				t.Errorf("the issue says: %s", condition.Message)
 			}
 			sessions := &unstructured.UnstructuredList{}
@@ -216,12 +220,12 @@ func TestCarriesOnWhereItStopped(t *testing.T) {
 }
 
 func TestAChangedTemplateReachesNewSessionsOnly(t *testing.T) {
-	first := issue12(host(t))
+	first := issue12(createHostNamespace(t))
 	must(t, api.Create(t.Context(), first))
 	must(t, reconcile(t, api, first))
 	changed := &corev1.ConfigMap{}
 	must(t, api.Get(t.Context(), client.ObjectKey{Namespace: first.Namespace, Name: templateName}, changed))
-	changed.Data["session.json"] = fmt.Sprintf(template, "second")
+	changed.Data[templateKey] = fmt.Sprintf(template, "second")
 	must(t, api.Update(t.Context(), changed))
 	second := issue12(first.Namespace)
 	second.Name = "app-14"
@@ -239,7 +243,7 @@ func TestAChangedTemplateReachesNewSessionsOnly(t *testing.T) {
 }
 
 func TestLeavesAnotherSessionOfThatNameAlone(t *testing.T) {
-	issue := issue12(host(t))
+	issue := issue12(createHostNamespace(t))
 	other := sandbox(issue.Namespace)
 	must(t, api.Create(t.Context(), other))
 	must(t, api.Create(t.Context(), issue))
@@ -247,7 +251,7 @@ func TestLeavesAnotherSessionOfThatNameAlone(t *testing.T) {
 		t.Error("the controller does not try again")
 	}
 
-	if condition := started(t, issue); condition.Status != metav1.ConditionFalse || condition.Reason != "NameTaken" {
+	if condition := getSessionStarted(t, issue); condition.Status != metav1.ConditionFalse || condition.Reason != "NameTaken" {
 		t.Errorf("the issue says %s: %s", condition.Reason, condition.Message)
 	}
 	must(t, api.Get(t.Context(), client.ObjectKeyFromObject(other), other))
@@ -257,21 +261,21 @@ func TestLeavesAnotherSessionOfThatNameAlone(t *testing.T) {
 }
 
 func TestSaysWhyASessionDidNotStart(t *testing.T) {
-	issue := issue12(host(t))
+	issue := issue12(createHostNamespace(t))
 	must(t, api.Delete(t.Context(), &corev1.ConfigMap{Namespace: issue.Namespace, Name: templateName}))
 	must(t, api.Create(t.Context(), issue))
 	if err := reconcile(t, api, issue); err == nil {
 		t.Error("the controller does not try again")
 	}
 
-	condition := started(t, issue)
+	condition := getSessionStarted(t, issue)
 	if condition.Status != metav1.ConditionFalse || !strings.Contains(condition.Message, "reading the session template") {
 		t.Errorf("the issue says: %s", condition.Message)
 	}
 }
 
 func TestRefusesWhatIsNoIssue(t *testing.T) {
-	namespace := host(t)
+	namespace := createHostNamespace(t)
 	for name, change := range map[string]func(*agentboxv1alpha1.Issue){
 		"another page":    func(issue *agentboxv1alpha1.Issue) { issue.Spec.URL = "https://github.com/acme/app/pull/12" },
 		"a longer path":   func(issue *agentboxv1alpha1.Issue) { issue.Spec.URL = "https://github.com/acme/app/x/issues/12" },

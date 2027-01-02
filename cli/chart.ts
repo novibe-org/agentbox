@@ -6,13 +6,18 @@ import chart from '../chart/Chart.yaml' with { type: 'text' }
 import setup from '../chart/setup.sh' with { type: 'text' }
 import session from '../chart/templates/session.yaml' with { type: 'text' }
 import defaults from '../chart/values.yaml' with { type: 'text' }
-import controllerChart from '../charts/controller/Chart.yaml' with { type: 'text' }
+import controllerChartFile from '../charts/controller/Chart.yaml' with { type: 'text' }
 import issueDefinition from '../charts/controller/templates/agentbox.novibe.org_issues.yaml' with { type: 'text' }
-import controller from '../charts/controller/templates/controller.yaml' with { type: 'text' }
+import controllerTemplate from '../charts/controller/templates/controller.yaml' with { type: 'text' }
 import controllerRole from '../charts/controller/templates/role.yaml' with { type: 'text' }
 import controllerDefaults from '../charts/controller/values.yaml' with { type: 'text' }
 import { fail } from '../lib/process.ts'
 import type { Cluster } from './cluster.ts'
+
+// The group of the host's own resources, as in api/.
+export const apiGroup = 'agentbox.novibe.org'
+const controllerRelease = 'agentbox-controller'
+const controllerNamespace = 'agentbox-system'
 
 // The session's pod marks its setup here; the CLI and the pod's readiness probe read them.
 const readyMarker = '/run/agentbox-ready'
@@ -23,12 +28,10 @@ const imagePullMs = 2 * 60 * 1000
 
 export type SessionValues = { repository: string; branch: string; authorizedKey: string; githubApp: boolean; coAuthor: string }
 // What the controller puts an issue's own values in place of.
-export const issuePlaceholders = { id: 'agentbox-issue-session', repository: 'agentbox-issue-repository', number: 'agentbox-issue-number' }
-
-export type KubernetesObject = { kind: string; metadata: { name: string }; data?: Record<string, string>; spec?: Record<string, unknown> }
+const issuePlaceholders = { id: 'agentbox-issue-session', repository: 'agentbox-issue-repository', number: 'agentbox-issue-number' }
 
 // A session as Kubernetes objects, for the controller to create.
-export function sessionTemplate(cluster: Cluster, values: Omit<SessionValues, 'repository' | 'branch'>, server: string, githubApi: string): KubernetesObject[] {
+export function sessionTemplate(cluster: Cluster, values: Omit<SessionValues, 'repository' | 'branch'>, server: string, githubApi: string): object[] {
   const { id, repository, number } = issuePlaceholders
   const own = { repository: `${server}/${repository}.git`, issue: `${repository}/issues/${number}` }
   const manifest = withChart(sessionChart, (dir) => {
@@ -37,18 +40,18 @@ export function sessionTemplate(cluster: Cluster, values: Omit<SessionValues, 'r
     return cluster.run('helm', ['template', id, dir, '-f', valuesFile])
   })
   const objects = cluster.run('kubectl', ['create', '--dry-run=client', '-o', 'json', '-f', '-'], manifest)
-  return JSON.parse(`[${objects.replace(/^\}\s*^\{/gm, '},{')}]`) as KubernetesObject[]
+  return JSON.parse(`[${objects.replace(/^\}\s*^\{/gm, '},{')}]`) as object[]
 }
 
 export type Installed = { outcome: 'installed' } | { outcome: 'taken' } | { outcome: 'refused'; reason: string }
 
 // The charts are part of the binary, so what they install always matches the CLI that installed it.
 const sessionChart = { 'Chart.yaml': chart, 'values.yaml': defaults, 'setup.sh': setup, 'templates/session.yaml': session }
-const hostControllerChart = {
-  'Chart.yaml': controllerChart,
+const controllerChart = {
+  'Chart.yaml': controllerChartFile,
   'values.yaml': controllerDefaults,
   'templates/issues.yaml': issueDefinition,
-  'templates/controller.yaml': controller,
+  'templates/controller.yaml': controllerTemplate,
   'templates/role.yaml': controllerRole,
 }
 
@@ -64,8 +67,8 @@ function withChart<T>(files: Record<string, string>, work: (dir: string) => T): 
 }
 
 export function installController(cluster: Cluster): void {
-  withChart(hostControllerChart, (dir) =>
-    cluster.run('helm', ['upgrade', '--install', 'agentbox-controller', dir, '--namespace', 'agentbox-system', '--create-namespace', '--wait', '--timeout', '5m']),
+  withChart(controllerChart, (dir) =>
+    cluster.run('helm', ['upgrade', '--install', controllerRelease, dir, '--namespace', controllerNamespace, '--create-namespace', '--wait', '--timeout', '5m']),
   )
 }
 
@@ -138,29 +141,33 @@ for repo in . $(find projects -mindepth 2 -maxdepth 2 -name .git 2>/dev/null | s
   if [ -n "$(git -C "$repo" status --porcelain)" ] || [ -n "$(git -C "$repo" log --branches --not --remotes --oneline)" ]; then echo "$repo"; fi
 done'`
 
-const issueResource = (id: string) => `issues.agentbox.novibe.org/${id}`
-
-// Returns once the issue's session is gone too.
-const removeIssue = (cluster: Cluster, id: string) => cluster.run('kubectl', ['delete', issueResource(id), '--cascade=foreground'])
-
 export type Removed = { outcome: 'removed' } | { outcome: 'missing' } | { outcome: 'lost' } | { outcome: 'unpushed'; repos: string[] }
+
+const absent = /\(NotFound\)|the server doesn't have a resource type/
+
+function exists(cluster: Cluster, resource: string): boolean {
+  const found = cluster.attempt('kubectl', ['get', resource])
+  if (found.status !== 0 && !absent.test(found.stderr)) fail(`Cannot look up ${resource}: ${found.stderr.trim()}`)
+  return found.status === 0
+}
 
 export function removeSessionFrom(cluster: Cluster, id: string): Removed {
   const release = cluster.attempt('helm', ['status', id]).status === 0
-  const issue = !release && cluster.attempt('kubectl', ['get', issueResource(id)]).status === 0
-  if (!release && !listSessionsOn(cluster).some((session) => session.id === id)) {
-    if (!issue) return { outcome: 'missing' }
-    removeIssue(cluster, id)
-    return { outcome: 'removed' }
-  }
-  const checked = cluster.attempt('kubectl', ['exec', id, '--', 'sh', '-c', unpushedWork(id)])
-  if (checked.status === 3) return { outcome: 'lost' }
-  if (checked.status !== 0) fail(`Cannot check the work in ${id}: ${checked.stderr.trim()}`)
-  const repos = checked.stdout.split('\n').filter(Boolean)
-  if (repos.length) return { outcome: 'unpushed', repos }
-  // A session started for an issue belongs to it; one that an agentbox up to 0.11 started belongs to nothing.
+  const issue = `issues.${apiGroup}/${id}`
+  const hasIssue = exists(cluster, issue)
+  if (listSessionsOn(cluster).some((session) => session.id === id)) {
+    const checked = cluster.attempt('kubectl', ['exec', id, '--', 'sh', '-c', unpushedWork(id)])
+    if (checked.status === 3) return { outcome: 'lost' }
+    if (checked.status !== 0) fail(`Cannot check the work in ${id}: ${checked.stderr.trim()}`)
+    const repos = checked.stdout.split('\n').filter(Boolean)
+    if (repos.length) return { outcome: 'unpushed', repos }
+  } else if (exists(cluster, `sandbox/${id}`)) return { outcome: 'lost' }
+  else if (!release && !hasIssue) return { outcome: 'missing' }
+
+  // The issue goes first, or the controller would start its session once the name is free.
+  if (hasIssue) cluster.run('kubectl', ['delete', issue, '--cascade=foreground'])
   if (release) cluster.run('helm', ['uninstall', id, '--wait'])
-  else if (issue) removeIssue(cluster, id)
+  // A session that an agentbox up to 0.11 started for an issue is no Helm release and belongs to no issue.
   else cluster.run('kubectl', ['delete', `sandbox/${id}`, `configmap/${id}-setup`, '--ignore-not-found', '--cascade=foreground'])
   return { outcome: 'removed' }
 }

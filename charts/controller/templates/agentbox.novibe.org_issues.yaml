@@ -52,11 +52,9 @@ spec:
             description: IssueSpec is the issue as it was when its label was set.
             properties:
               body:
-                description: body is the issue's text, in Markdown.
                 maxLength: 262144
                 type: string
               title:
-                description: title of the issue.
                 maxLength: 1024
                 minLength: 1
                 type: string
@@ -73,10 +71,8 @@ spec:
             - message: an issue does not change
               rule: self == oldSelf
           status:
-            description: IssueStatus is what was done for an issue.
             properties:
               conditions:
-                description: conditions of the issue, of the type SessionStarted.
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
