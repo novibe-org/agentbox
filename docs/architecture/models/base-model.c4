@@ -56,7 +56,7 @@ model {
     }
     session = application 'Session' {
       description 'One Sandbox per session, a Sysbox pod with its own volume, which clones the workspace repo and runs its dev container in its own Docker; one started for an issue has Claude Code\'s NoVibe plugin work on it from the start, with nobody connected.'
-      technology 'Agent Sandbox, Sysbox, Dev Container CLI, Docker, sshd; for an issue, Claude Code in tmux in auto mode, with a PreToolUse and a Stop hook for its questions'
+      technology 'Agent Sandbox, Sysbox, Dev Container CLI, Docker, sshd; for an issue, Claude Code in tmux in auto mode, with a PreToolUse hook for its questions'
     }
     claudeToken = store 'Claude token' {
       description 'The host owner\'s token from claude setup-token, kept as the Kubernetes Secret claude-token on the host.'
@@ -178,7 +178,7 @@ model {
   agentbox.session -> github 'comments on the issue it was started for on' {
     technology 'GitHub REST API, with the GitHub App token'
   }
-  agentbox.session -> github 'posts NoVibe\'s questions to the issue, labels and assigns it while it waits, and reads its comments once after a restart, on' {
+  agentbox.session -> github 'posts NoVibe\'s questions to the issue, and labels and assigns it while it waits, on' {
     technology 'GitHub REST API, with the GitHub App token'
   }
   agentbox.issueRunner -> github 'waits for jobs from' {
