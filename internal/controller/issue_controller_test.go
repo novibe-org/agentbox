@@ -126,7 +126,7 @@ func sandbox(namespace string) *unstructured.Unstructured {
 	return object
 }
 
-func getSessionStarted(t *testing.T, issue *agentboxv1alpha1.Issue) *metav1.Condition {
+func storedCondition(t *testing.T, issue *agentboxv1alpha1.Issue) *metav1.Condition {
 	t.Helper()
 	must(t, api.Get(t.Context(), client.ObjectKeyFromObject(issue), issue))
 	condition := meta.FindStatusCondition(issue.Status.Conditions, "SessionStarted")
@@ -165,7 +165,7 @@ func TestStartsTheSessionWithTheIssue(t *testing.T) {
 			t.Errorf("%s is not deleted with its issue", object.GetName())
 		}
 	}
-	if condition := getSessionStarted(t, issue); condition.Status != metav1.ConditionTrue {
+	if condition := storedCondition(t, issue); condition.Status != metav1.ConditionTrue {
 		t.Errorf("the issue says: %s", condition.Message)
 	}
 }
@@ -206,7 +206,7 @@ func TestCarriesOnWhereItStopped(t *testing.T) {
 				t.Fatal("the controller did not stop")
 			}
 			must(t, reconcile(t, api, issue))
-			if condition := getSessionStarted(t, issue); condition.Status != metav1.ConditionTrue {
+			if condition := storedCondition(t, issue); condition.Status != metav1.ConditionTrue {
 				t.Errorf("the issue says: %s", condition.Message)
 			}
 			sessions := &unstructured.UnstructuredList{}
@@ -251,7 +251,7 @@ func TestLeavesAnotherSessionOfThatNameAlone(t *testing.T) {
 		t.Error("the controller does not try again")
 	}
 
-	if condition := getSessionStarted(t, issue); condition.Status != metav1.ConditionFalse || condition.Reason != "NameTaken" {
+	if condition := storedCondition(t, issue); condition.Status != metav1.ConditionFalse || condition.Reason != "NameTaken" {
 		t.Errorf("the issue says %s: %s", condition.Reason, condition.Message)
 	}
 	must(t, api.Get(t.Context(), client.ObjectKeyFromObject(other), other))
@@ -268,7 +268,7 @@ func TestSaysWhyASessionDidNotStart(t *testing.T) {
 		t.Error("the controller does not try again")
 	}
 
-	condition := getSessionStarted(t, issue)
+	condition := storedCondition(t, issue)
 	if condition.Status != metav1.ConditionFalse || !strings.Contains(condition.Message, "reading the session template") {
 		t.Errorf("the issue says: %s", condition.Message)
 	}

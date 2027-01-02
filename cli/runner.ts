@@ -93,6 +93,7 @@ k3s kubectl get secret github-app -o json | jq --arg installation "$installation
 }' | k3s kubectl apply --server-side --force-conflicts --field-manager=agentbox -f - >/dev/null
 `
 
+// With these, an agentbox up to 0.11 let the issue workflow create sessions.
 const formerRules = ['rolebinding', 'role', 'validatingadmissionpolicybinding', 'validatingadmissionpolicy'].map((kind) => `${kind}/issue-workflow`)
 
 // A job can be someone else's, so it reaches the internet and the Kubernetes API, but not the sessions,
@@ -182,9 +183,8 @@ export async function giveRunner(host: string): Promise<void> {
     const template = { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'issue-session' }, data: { 'session.json': JSON.stringify(session) } }
     const namespaces = [runnerControllerNamespace, runnerNamespace].map((name) => ({ apiVersion: 'v1', kind: 'Namespace', metadata: { name } }))
     cluster.run('kubectl', ['apply', '--server-side', '--force-conflicts', '--field-manager=agentbox', '-f', '-'], JSON.stringify({ apiVersion: 'v1', kind: 'List', items: [...namespaces, runnerNetwork(cluster), template] }))
-    installController(cluster, { github, issueWorkflow: { user: issueWorkflow, repositoryClaim } })
-    // An agentbox up to 0.11 let the issue workflow create sessions.
     cluster.run('kubectl', ['delete', ...formerRules, '--ignore-not-found'])
+    installController(cluster, { github, issueWorkflow: { user: issueWorkflow, repositoryClaim } })
     if (!asRoot(copyAppKey)) fail(`${host} takes no issues: its runner did not get the key of its GitHub App`)
     install('arc', `gha-runner-scale-set-controller@${runnerControllerChart}`, runnerControllerNamespace, runnerControllerValues)
     install(host, `gha-runner-scale-set@${scaleSetChart}`, runnerNamespace, scaleSetValues(host, owner.login, organization))

@@ -36,21 +36,14 @@ func sessionObjects(template string, issue *agentboxv1alpha1.Issue) ([]*unstruct
 	for _, content := range contents {
 		object := &unstructured.Unstructured{Object: withReplacedStrings(content, issueValues).(map[string]any)}
 		if object.GetKind() == "ConfigMap" {
-			if err := addIssueText(object, issue); err != nil {
-				return nil, err
+			text := fmt.Sprintf("# %s\n\n%s\n", issue.Spec.Title, issue.Spec.Body)
+			if err := unstructured.SetNestedField(object.Object, text, "data", issueFile); err != nil {
+				return nil, fmt.Errorf("the session template has a ConfigMap without data: %w", err)
 			}
 		}
 		objects = append(objects, object)
 	}
 	return objects, nil
-}
-
-func addIssueText(setup *unstructured.Unstructured, issue *agentboxv1alpha1.Issue) error {
-	text := fmt.Sprintf("# %s\n\n%s\n", issue.Spec.Title, issue.Spec.Body)
-	if err := unstructured.SetNestedField(setup.Object, text, "data", issueFile); err != nil {
-		return fmt.Errorf("the session template has a ConfigMap without data: %w", err)
-	}
-	return nil
 }
 
 func withReplacedStrings(value any, replacer *strings.Replacer) any {

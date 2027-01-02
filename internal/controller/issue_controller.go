@@ -57,7 +57,7 @@ func (r *IssueReconciler) Reconcile(ctx context.Context, request ctrl.Request) (
 		return ctrl.Result{}, nil
 	}
 	startErr := r.startSession(ctx, issue)
-	return ctrl.Result{}, errors.Join(startErr, r.recordSessionStarted(ctx, issue, startErr))
+	return ctrl.Result{}, errors.Join(startErr, r.recordSessionStartedCondition(ctx, issue, startErr))
 }
 
 func (r *IssueReconciler) startSession(ctx context.Context, issue *agentboxv1alpha1.Issue) error {
@@ -98,7 +98,7 @@ func (r *IssueReconciler) createOwnedIfMissing(ctx context.Context, issue *agent
 	return nil
 }
 
-func (r *IssueReconciler) recordSessionStarted(ctx context.Context, issue *agentboxv1alpha1.Issue, startErr error) error {
+func (r *IssueReconciler) recordSessionStartedCondition(ctx context.Context, issue *agentboxv1alpha1.Issue, startErr error) error {
 	before := issue.DeepCopy()
 	if !meta.SetStatusCondition(&issue.Status.Conditions, sessionStartedCondition(issue.Generation, startErr)) {
 		return nil

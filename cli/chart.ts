@@ -12,7 +12,7 @@ import controllerTemplate from '../charts/controller/templates/controller.yaml' 
 import issueWorkflowRules from '../charts/controller/templates/issue-workflow.yaml' with { type: 'text' }
 import controllerRole from '../charts/controller/templates/role.yaml' with { type: 'text' }
 import controllerDefaults from '../charts/controller/values.yaml' with { type: 'text' }
-import { fail } from '../lib/process.ts'
+import { fail, type Outcome } from '../lib/process.ts'
 import type { Cluster } from './cluster.ts'
 
 // The group of the host's own resources, as in api/.
@@ -35,11 +35,8 @@ const issuePlaceholders = { id: 'agentbox-issue-session', repository: 'agentbox-
 export function sessionTemplate(cluster: Cluster, values: Omit<SessionValues, 'repository' | 'branch'>, server: string, githubApi: string): object[] {
   const { id, repository, number } = issuePlaceholders
   const own = { repository: `${server}/${repository}.git`, issue: `${repository}/issues/${number}` }
-  const manifest = withChart(sessionChart, (dir) => {
-    const valuesFile = join(dir, 'values.json')
-    writeFileSync(valuesFile, JSON.stringify({ ...values, ...own, githubApi, readyMarker, notClonedMarker, failedMarker }))
-    return cluster.run('helm', ['template', id, dir, '-f', valuesFile])
-  })
+  const all = { ...values, ...own, githubApi, readyMarker, notClonedMarker, failedMarker }
+  const manifest = withChart(sessionChart, all, (chart) => cluster.run('helm', ['template', id, ...chart]))
   const objects = cluster.run('kubectl', ['create', '--dry-run=client', '-o', 'json', '-f', '-'], manifest)
   return JSON.parse(`[${objects.replace(/^\}\s*^\{/gm, '},{')}]`) as object[]
 }
@@ -57,12 +54,14 @@ const controllerChart = {
   'templates/issue-workflow.yaml': issueWorkflowRules,
 }
 
-function withChart<T>(files: Record<string, string>, work: (dir: string) => T): T {
+function withChart<T>(files: Record<string, string>, values: object, work: (chart: string[]) => T): T {
   const dir = mkdtempSync(join(tmpdir(), 'agentbox-chart-'))
   try {
     mkdirSync(join(dir, 'templates'))
     for (const [path, content] of Object.entries(files)) writeFileSync(join(dir, path), content)
-    return work(dir)
+    const valuesFile = join(dir, 'installed-values.json')
+    writeFileSync(valuesFile, JSON.stringify(values))
+    return work([dir, '-f', valuesFile])
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -71,20 +70,13 @@ function withChart<T>(files: Record<string, string>, work: (dir: string) => T): 
 export type ControllerValues = { github: string; issueWorkflow: { user: string; repositoryClaim: string } }
 
 export function installController(cluster: Cluster, values: ControllerValues): void {
-  withChart(controllerChart, (dir) => {
-    const valuesFile = join(dir, 'controller-values.json')
-    writeFileSync(valuesFile, JSON.stringify(values))
-    const into = ['--namespace', controllerNamespace, '--create-namespace', '--wait', '--timeout', '5m']
-    cluster.run('helm', ['upgrade', '--install', controllerRelease, dir, ...into, '-f', valuesFile])
-  })
+  const flags = ['--namespace', controllerNamespace, '--create-namespace', '--wait', '--timeout', '5m']
+  withChart(controllerChart, values, (chart) => cluster.run('helm', ['upgrade', '--install', controllerRelease, ...chart, ...flags]))
 }
 
 export function installSession(cluster: Cluster, id: string, values: SessionValues): Installed {
-  const installed = withChart(sessionChart, (dir) => {
-    const valuesFile = join(dir, 'values.json')
-    writeFileSync(valuesFile, JSON.stringify({ ...values, readyMarker, notClonedMarker, failedMarker }))
-    return cluster.attempt('helm', ['install', id, dir, '-f', valuesFile])
-  })
+  const all = { ...values, readyMarker, notClonedMarker, failedMarker }
+  const installed = withChart(sessionChart, all, (chart) => cluster.attempt('helm', ['install', id, ...chart]))
   if (installed.status === 0) return { outcome: 'installed' }
   if (/cannot re-use a name that is still in use/.test(installed.stderr)) return { outcome: 'taken' }
   return { outcome: 'refused', reason: installed.stderr.trim() }
@@ -150,30 +142,30 @@ done'`
 
 export type Removed = { outcome: 'removed' } | { outcome: 'missing' } | { outcome: 'lost' } | { outcome: 'unpushed'; repos: string[] }
 
-const absent = /\(NotFound\)|the server doesn't have a resource type/
+const absent = /\(NotFound\)|the server doesn't have a resource type|release: not found/
 
-function exists(cluster: Cluster, resource: string): boolean {
-  const found = cluster.attempt('kubectl', ['get', resource])
-  if (found.status !== 0 && !absent.test(found.stderr)) fail(`Cannot look up ${resource}: ${found.stderr.trim()}`)
-  return found.status === 0
+function exists(name: string, { status, stderr }: Outcome): boolean {
+  if (status !== 0 && !absent.test(stderr)) fail(`Cannot look up ${name}: ${stderr.trim()}`)
+  return status === 0
 }
 
 export function removeSessionFrom(cluster: Cluster, id: string): Removed {
-  const release = cluster.attempt('helm', ['status', id]).status === 0
-  const issue = `issues.${apiGroup}/${id}`
-  const hasIssue = exists(cluster, issue)
+  const resourceExists = (resource: string) => exists(resource, cluster.attempt('kubectl', ['get', resource]))
+  const issueResource = `issues.${apiGroup}/${id}`
+  const hasRelease = exists(`the release ${id}`, cluster.attempt('helm', ['status', id]))
+  const hasIssue = resourceExists(issueResource)
   if (listSessionsOn(cluster).some((session) => session.id === id)) {
     const checked = cluster.attempt('kubectl', ['exec', id, '--', 'sh', '-c', unpushedWork(id)])
     if (checked.status === 3) return { outcome: 'lost' }
     if (checked.status !== 0) fail(`Cannot check the work in ${id}: ${checked.stderr.trim()}`)
     const repos = checked.stdout.split('\n').filter(Boolean)
     if (repos.length) return { outcome: 'unpushed', repos }
-  } else if (exists(cluster, `sandbox/${id}`)) return { outcome: 'lost' }
-  else if (!release && !hasIssue) return { outcome: 'missing' }
+  } else if (resourceExists(`sandbox/${id}`)) return { outcome: 'lost' }
+  else if (!hasRelease && !hasIssue) return { outcome: 'missing' }
 
   // The issue goes first, or the controller would start its session once the name is free.
-  if (hasIssue) cluster.run('kubectl', ['delete', issue, '--cascade=foreground'])
-  if (release) cluster.run('helm', ['uninstall', id, '--wait'])
+  if (hasIssue) cluster.run('kubectl', ['delete', issueResource, '--cascade=foreground'])
+  if (hasRelease) cluster.run('helm', ['uninstall', id, '--wait'])
   // A session that an agentbox up to 0.11 started for an issue is no Helm release and belongs to no issue.
   else cluster.run('kubectl', ['delete', `sandbox/${id}`, `configmap/${id}-setup`, '--ignore-not-found', '--cascade=foreground'])
   return { outcome: 'removed' }
