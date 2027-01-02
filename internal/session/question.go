@@ -40,8 +40,10 @@ var knownToken = regexp.MustCompile(`(sk-ant-|gh[pousr]_|github_pat_)[A-Za-z0-9_
 var untilHostAnswers = wait.Backoff{Duration: time.Second, Factor: 2, Steps: 9, Cap: time.Minute}
 
 type HookInput struct {
-	ToolUseID string `json:"tool_use_id"`
-	ToolInput struct {
+	TranscriptPath  string            `json:"transcript_path"`
+	BackgroundTasks []json.RawMessage `json:"background_tasks"`
+	ToolUseID       string            `json:"tool_use_id"`
+	ToolInput       struct {
 		Questions []agentboxv1alpha1.QuestionItem `json:"questions"`
 	} `json:"tool_input"`
 }
@@ -131,4 +133,11 @@ func DenyDecision() ([]byte, error) {
 		"permissionDecisionReason": "Your question goes to the developer on the GitHub issue, as nobody is at the terminal. This is no refusal. " +
 			"End your turn now, without assuming an answer. The reply arrives as your next message.",
 	}})
+}
+
+func AskAgainDecision() ([]byte, error) {
+	return json.Marshal(map[string]any{
+		"decision": "block",
+		"reason":   "The developer is at the terminal now, and your question did not go to the issue. Unless they have answered it, ask it again.",
+	})
 }

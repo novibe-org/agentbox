@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -24,6 +25,7 @@ const (
 	resume           = "--resume"
 	question1        = "question-1"
 	all              = "All"
+	sessionID        = "app-12"
 )
 
 func must(t *testing.T, err error) {
@@ -41,7 +43,7 @@ func write(t *testing.T, dir, name, text string) {
 
 func current(t *testing.T, workspaces, setup string) *Conversation {
 	t.Helper()
-	conversation, err := LoadOrCreateConversation("app-12", workspaces, setup, "https://10.43.0.1:443")
+	conversation, err := LoadOrCreateConversation(sessionID, workspaces, setup, "https://10.43.0.1:443")
 	must(t, err)
 	return conversation
 }
@@ -79,7 +81,7 @@ func TestTellsClaudeWhatHappenedSince(t *testing.T) {
 				write(t, config, "projects/-workspaces-app-12/"+conversationUUID+".jsonl", test.transcript)
 			}
 			conversation := &Conversation{ID: conversationUUID, LastQuestion: test.question, Reply: test.reply}
-			arguments, err := conversation.ClaudeArguments(config, "session ask")
+			arguments, err := conversation.ClaudeArguments(config, "session")
 			must(t, err)
 			if !slices.Equal(arguments[4:], test.want) {
 				t.Errorf("Claude Code starts with %q", arguments[4:])
@@ -113,7 +115,7 @@ func TestHandsTheQuestionOverWithoutTokens(t *testing.T) {
 	input := &HookInput{}
 	must(t, json.Unmarshal([]byte(`{"tool_use_id": "toolu_1", "tool_input": {"questions": [{"question": "Which orders?", "header": "Orders", "multiSelect": true,
 		"options": [{"label": "All", "description": "see sk-secret"}]}]}}`), input))
-	conversation := &Conversation{ID: conversationUUID, Session: "app-12"}
+	conversation := &Conversation{ID: conversationUUID, Session: sessionID}
 	question := conversation.Question(input, []string{"", "sk-secret"})
 	if item := question.Spec.Questions[0]; item.Question != "Which orders?" || !item.MultiSelect || item.Options[0].Description != "see [token]" {
 		t.Errorf("the question is %+v", item)
@@ -175,5 +177,46 @@ func TestFitsALongQuestionWithoutAnyToken(t *testing.T) {
 	option := item.Options[0]
 	if len([]rune(item.Question)) != 2048 || len(option.Label) != 200 || len(option.Description) != 1000 {
 		t.Errorf("the question has %d characters, its option %d and %d", len([]rune(item.Question)), len(option.Label), len(option.Description))
+	}
+}
+
+func TestKeepsQuestionsUntilTheTurnHasEnded(t *testing.T) {
+	pending := PendingQuestions{Dir: filepath.Join(t.TempDir(), "questions")}
+	if questions, err := pending.InOrder(); err != nil || len(questions) != 0 {
+		t.Fatalf("before any question: %v, %v", questions, err)
+	}
+	for _, id := range []string{"toolu_2", "toolu_1"} {
+		must(t, pending.Save((&Conversation{Session: sessionID}).Question(&HookInput{ToolUseID: id}, nil)))
+	}
+	questions, err := pending.InOrder()
+	must(t, err)
+	if len(questions) != 2 || questions[0].Name != (&Conversation{}).Question(&HookInput{ToolUseID: "toolu_2"}, nil).Name || questions[0].Spec.Issue != sessionID {
+		t.Errorf("the questions are %v", questions)
+	}
+	must(t, pending.Remove(questions[0]))
+	if left, err := pending.InOrder(); err != nil || len(left) != 1 || left[0].Name != questions[1].Name {
+		t.Errorf("after the first was handed over: %v, %v", left, err)
+	}
+	must(t, pending.Clear())
+	if questions, err := pending.InOrder(); err != nil || len(questions) != 0 {
+		t.Errorf("after the handover: %v, %v", questions, err)
+	}
+}
+
+func TestASubagentAtWorkIsActivity(t *testing.T) {
+	config := t.TempDir()
+	transcript := filepath.Join(config, conversationUUID+".jsonl")
+	if last, err := LastActivity(transcript); err != nil || !last.IsZero() {
+		t.Errorf("without a transcript: %v, %v", last, err)
+	}
+	write(t, config, conversationUUID+".jsonl", "{}")
+	write(t, config, conversationUUID+"/subagents/agent-1.jsonl", "{}")
+	started, worked := time.Now().Add(-time.Hour).Truncate(time.Second), time.Now().Add(-time.Minute).Truncate(time.Second)
+	must(t, os.Chtimes(transcript, started, started))
+	must(t, os.Chtimes(filepath.Join(config, conversationUUID, "subagents", "agent-1.jsonl"), worked, worked))
+	last, err := LastActivity(transcript)
+	must(t, err)
+	if !last.Equal(worked) {
+		t.Errorf("the last activity was at %s, not %s", last, worked)
 	}
 }
