@@ -32,6 +32,21 @@ jobs:
       - run: npx madr-lint docs/adrs
       - run: npx likec4 validate docs/architecture
 
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        with:
+          version: v2.16.0
+      - run: test -z "$(gofmt -l api cmd internal)"
+      - run: go vet ./...
+      - run: make generate && git diff --exit-code
+      - run: make test
+
   spec:
     name: spec (${{ matrix.group }})
     runs-on: ubuntu-latest
@@ -61,6 +76,7 @@ jobs:
         co-author: A co-author GitHub does not know is left out, with a warning
         issues: The developer's host takes issues once they ask for it
         issues: NoVibe starts on an issue the developer labels
+        issues: NoVibe starts on an issue although the host restarts right after the label
         issues: An issue someone else labels does not start on the developer's host
         start-failure: A session from a repo that does not exist is refused
         start-failure: A session whose image cannot be pulled is given up after 2 minutes
@@ -96,6 +112,12 @@ jobs:
           docker push -q localhost:5000/agentbox/devcontainer:ci
           STANDARD=$runner:5000/agentbox/devcontainer:ci perl -pi -e 's|^standardImage: .*|standardImage: $ENV{STANDARD}|' chart/values.yaml
           echo "AGENTBOX_TEST_STANDARD_IMAGE=$runner:5000/agentbox/devcontainer:ci" >> "$GITHUB_ENV"
+      - name: Build the controller's image
+        if: contains(fromJSON('["issues", "other"]'), matrix.group)
+        run: |
+          docker build -q -t localhost:5000/agentbox/controller -f images/controller/Dockerfile .
+          docker push -q localhost:5000/agentbox/controller
+          IMAGE=$(docker inspect --format '{{index .RepoDigests 0}}' localhost:5000/agentbox/controller) perl -pi -e 's|^image: .*|image: $ENV{IMAGE}|' charts/controller/values.yaml
       - name: Install act, which runs the issue workflow
         run: |
           curl -fsSL -o "$RUNNER_TEMP/act.tar.gz" https://github.com/nektos/act/releases/download/v0.2.99/act_Linux_x86_64.tar.gz

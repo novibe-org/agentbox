@@ -211,7 +211,7 @@ The host needs a [GitHub App](#github-with-your-github-app) installed on an orga
 agentbox host update devbox --runner
 ```
 
-It installs GitHub's [Actions Runner Controller](https://github.com/actions/actions-runner-controller) on the host and registers it as a runner of the organization, and has the host's Kubernetes API start a session only for agentbox's own workflow, started by your label; see [ADR 0010](docs/adrs/0010-a-host-trusts-githubs-signed-job-identity-not-its-runner.md). Your GitHub name comes from `AGENTBOX_CO_AUTHOR`, or `github.user` in your git config; whoever it names can start sessions with your Claude token, and the command says who that is. The first time, this restarts the host's Kubernetes API; sessions keep running.
+It installs GitHub's [Actions Runner Controller](https://github.com/actions/actions-runner-controller) on the host and registers it as a runner of the organization, and has the host's Kubernetes API take an issue only from agentbox's own workflow, started by your label; see [ADR 0010](docs/adrs/0010-a-host-trusts-githubs-signed-job-identity-not-its-runner.md). A [controller](docs/adrs/0013-a-controller-in-go-on-each-host.md) on the host starts the session for it, also after a restart. Your GitHub name comes from `AGENTBOX_CO_AUTHOR`, or `github.user` in your git config; whoever it names can start sessions with your Claude token, and the command says who that is. The first time, this restarts the host's Kubernetes API; sessions keep running.
 
 In each repo, create the label `novibe` and add this workflow on the default branch, with the version of agentbox that updated the host:
 

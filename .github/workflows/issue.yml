@@ -22,16 +22,12 @@ jobs:
           kubernetes() {
             curl -sS --fail-with-body --cacert /etc/agentbox/ca.crt -H "Authorization: Bearer $identity" -H 'Content-Type: application/json' "https://kubernetes.default.svc$1" "${@:2}"
           }
-          # The host's own session template, with this issue in it. The issue's text goes in last, as data.
-          kubernetes /api/v1/namespaces/default/configmaps/issue-session | jq --slurpfile event "$GITHUB_EVENT_PATH" '
-            $event[0] as {$repository, $issue} |
-            ("\($repository.name[:50])-\($issue.number)" | ascii_downcase | gsub("[^a-z0-9-]"; "-") | sub("^-+"; "")) as $id |
-            .data["session.json"] | fromjson | map(
-              walk(if type == "string" then
-                gsub("agentbox-issue-session"; $id) | gsub("agentbox-issue-repository"; $repository.full_name) |
-                gsub("agentbox-issue-number"; "\($issue.number)")
-              else . end) |
-              if .kind == "ConfigMap" then .data["issue.md"] = "# \($issue.title)\n\n\($issue.body // "")\n" else . end)' > session.json
-          jq 'map(select(.kind == "ConfigMap"))[0]' session.json | kubernetes /api/v1/namespaces/default/configmaps -o /dev/null --data-binary @-
-          jq 'map(select(.kind == "Sandbox"))[0]' session.json | kubernetes /apis/agents.x-k8s.io/v1beta1/namespaces/default/sandboxes -o /dev/null --data-binary @-
-          echo "Started session $(jq -r '.[0].metadata.labels["agentbox.session"]' session.json) on $AGENTBOX_HOST"
+          # The host's controller starts the session for it (ADR 0013).
+          jq '. as {$repository, $issue} | {
+            apiVersion: "agentbox.novibe.org/v1alpha1",
+            kind: "Issue",
+            metadata: {name: ("\($repository.name[:50])-\($issue.number)" | ascii_downcase | gsub("[^a-z0-9-]"; "-") | sub("^-+"; ""))},
+            spec: {url: $issue.html_url, title: $issue.title, body: ($issue.body // "")}
+          }' "$GITHUB_EVENT_PATH" > issue.json
+          kubernetes /apis/agentbox.novibe.org/v1alpha1/namespaces/default/issues -o /dev/null --data-binary @issue.json
+          echo "Gave $AGENTBOX_HOST the issue for session $(jq -r .metadata.name issue.json)"

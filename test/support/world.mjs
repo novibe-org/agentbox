@@ -90,6 +90,8 @@ function reset() {
     const uninstall = (release, namespace) => `helm --kubeconfig /etc/rancher/k3s/k3s.yaml uninstall ${release} -n ${namespace} --ignore-not-found --wait --timeout 2m`
     spawnSync('sudo', ['sh', '-c', `${uninstall('devbox', 'arc-runners')}; ${uninstall('arc', 'arc-systems')}`], { stdio: 'ignore' })
     spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'namespace', 'arc-runners', 'arc-systems', '--ignore-not-found', '--timeout=2m'], { stdio: 'ignore' })
+    spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'namespace', 'agentbox-system', '--ignore-not-found', '--timeout=2m'], { stdio: 'ignore' })
+    spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'issues.agentbox.novibe.org', '--all', '--wait=true'], { stdio: 'ignore' })
     spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'sandbox', '--all', '--wait=true'], { stdio: 'ignore' })
     spawnSync('sudo', ['k3s', 'kubectl', 'delete', 'externalsecret,githubaccesstoken', '--all', '--wait=true'], { stdio: 'ignore' })
     execFileSync('sudo', ['k3s', 'kubectl', 'delete', 'pod,pvc,configmap,secret', '--all', '--wait=true'], { stdio: 'ignore' })
@@ -122,6 +124,8 @@ After(function ({ result }) {
     const pods = spawnSync('sudo', ['k3s', 'kubectl', 'describe', 'pods'], { encoding: 'utf8' })
     const logs = spawnSync('sudo', ['k3s', 'kubectl', 'logs', '-l', 'agentbox.session', '--tail', '40'], { encoding: 'utf8' })
     console.error(`--- session pods\n${pods.stdout}${logs.stdout}${logs.stderr}`)
+    const controller = spawnSync('sudo', ['sh', '-c', 'k3s kubectl get issues.agentbox.novibe.org -o yaml; k3s kubectl -n agentbox-system get pods; k3s kubectl -n agentbox-system logs deployment/agentbox-controller --tail 40'], { encoding: 'utf8' })
+    console.error(`--- controller\n${controller.stdout}${controller.stderr}`)
     const runners = spawnSync('sudo', ['sh', '-c', 'k3s kubectl -n arc-runners get autoscalingrunnerset -o yaml; k3s kubectl -n arc-systems get pods; k3s kubectl -n arc-systems logs --all-containers --prefix --tail 40 -l app.kubernetes.io/part-of=gha-rs-controller; k3s kubectl -n arc-systems get events; journalctl -u k3s --no-pager | grep -i "unable to authenticate\|oidc" | tail -5 | sed -E "s/eyJ[A-Za-z0-9._-]+/[token]/g"'], { encoding: 'utf8' })
     console.error(`--- runners\n${runners.stdout}${runners.stderr}`)
     const sessions = join(home, '.agentbox/sessions')

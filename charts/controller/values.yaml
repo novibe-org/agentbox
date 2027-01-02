@@ -1,0 +1,2 @@
+# The controller's image, by digest; each CLI release sets its own
+image: ""

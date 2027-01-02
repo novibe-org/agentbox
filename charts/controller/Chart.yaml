@@ -1,0 +1,4 @@
+apiVersion: v2
+name: agentbox-controller
+description: The controller of an agentbox host, its rights and the definitions of its resources
+version: 0.1.0
