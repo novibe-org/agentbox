@@ -1,7 +1,7 @@
 views {
   view context {
     title 'System context'
-    include developer, agentbox, hetzner, tailscale, github
+    include developer, agentbox, hetzner, tailscale, github, iterm2
   }
 
   view containers of agentbox {
