@@ -1,0 +1,6 @@
+#!/bin/sh
+# Has the charts run the images in $SESSION and $CONTROLLER, by digest.
+set -eu
+cd "$(dirname "$0")"
+IMAGE=$SESSION perl -pi -e 's|^image: .*|image: $ENV{IMAGE}|' session/values.yaml
+IMAGE=$CONTROLLER perl -pi -e 's|^image: .*|image: $ENV{IMAGE}|' controller/values.yaml

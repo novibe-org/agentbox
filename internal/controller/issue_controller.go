@@ -53,11 +53,15 @@ func (r *IssueReconciler) Reconcile(ctx context.Context, request ctrl.Request) (
 	if err := r.Get(ctx, request.NamespacedName, issue); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	if !issue.DeletionTimestamp.IsZero() || meta.IsStatusConditionTrue(issue.Status.Conditions, agentboxv1alpha1.ConditionSessionStarted) {
+	if !needsSession(issue) {
 		return ctrl.Result{}, nil
 	}
 	startErr := r.startSession(ctx, issue)
 	return ctrl.Result{}, errors.Join(startErr, r.recordSessionStartedCondition(ctx, issue, startErr))
+}
+
+func needsSession(issue *agentboxv1alpha1.Issue) bool {
+	return issue.DeletionTimestamp.IsZero() && !meta.IsStatusConditionTrue(issue.Status.Conditions, agentboxv1alpha1.ConditionSessionStarted)
 }
 
 func (r *IssueReconciler) startSession(ctx context.Context, issue *agentboxv1alpha1.Issue) error {

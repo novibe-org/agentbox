@@ -3,7 +3,7 @@ name: cli release
 on:
   push:
     branches: [main]
-    paths: [cli/**, chart/**, charts/**, lib/**, modules/**, images/session/**, images/controller/**, api/**, cmd/**, internal/**, go.mod, go.sum, package.json, package-lock.json, .github/workflows/cli-release.yml]
+    paths: [cli/**, charts/**, lib/**, modules/**, images/session/**, images/controller/**, api/**, cmd/**, internal/**, go.mod, go.sum, package.json, package-lock.json, .github/workflows/cli-release.yml]
 
 jobs:
   images:
@@ -62,8 +62,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: |
-          IMAGE=$SESSION perl -pi -e 's|^image: .*|image: $ENV{IMAGE}|' chart/values.yaml
-          IMAGE=$CONTROLLER perl -pi -e 's|^image: .*|image: $ENV{IMAGE}|' charts/controller/values.yaml
+          charts/pin-images
         env:
           SESSION: ${{ needs.images.outputs.session }}
           CONTROLLER: ${{ needs.images.outputs.controller }}
@@ -148,8 +147,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           branch=images-$TAG
-          IMAGE=$SESSION perl -pi -e 's|^image: .*|image: $ENV{IMAGE}|' chart/values.yaml
-          IMAGE=$CONTROLLER perl -pi -e 's|^image: .*|image: $ENV{IMAGE}|' charts/controller/values.yaml
+          charts/pin-images
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"

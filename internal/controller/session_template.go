@@ -11,7 +11,7 @@ import (
 	agentboxv1alpha1 "github.com/novibe-org/agentbox/api/v1alpha1"
 )
 
-// issueFile is where chart/setup.sh finds the issue.
+// issueFile is where charts/session/setup.sh finds the issue.
 const issueFile = "issue.md"
 
 // What the CLI leaves in the session template for an issue's own values.

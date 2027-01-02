@@ -105,10 +105,10 @@ jobs:
           docker build -q -t localhost:5000/agentbox/session-ci "$ci"
           docker push -q localhost:5000/agentbox/session-ci
           ref=$(docker inspect --format '{{index .RepoDigests 0}}' localhost:5000/agentbox/session-ci)
-          IMAGE=$ref perl -pi -e 's|^image: .*|image: $ENV{IMAGE}|' chart/values.yaml
+          IMAGE=$ref perl -pi -e 's|^image: .*|image: $ENV{IMAGE}|' charts/session/values.yaml
           images/standard/build localhost:5000/agentbox/devcontainer:ci
           docker push -q localhost:5000/agentbox/devcontainer:ci
-          STANDARD=$runner:5000/agentbox/devcontainer:ci perl -pi -e 's|^standardImage: .*|standardImage: $ENV{STANDARD}|' chart/values.yaml
+          STANDARD=$runner:5000/agentbox/devcontainer:ci perl -pi -e 's|^standardImage: .*|standardImage: $ENV{STANDARD}|' charts/session/values.yaml
           echo "AGENTBOX_TEST_STANDARD_IMAGE=$runner:5000/agentbox/devcontainer:ci" >> "$GITHUB_ENV"
       - name: Build the controller's image
         if: contains(fromJSON('["issues", "other"]'), matrix.group)

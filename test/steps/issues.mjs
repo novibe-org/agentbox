@@ -205,6 +205,22 @@ function withoutPod(session, work) {
   }
 }
 
+// The host stops answering when kubectl asks it for one kind of resource.
+function withoutAnswer(world, kind, work) {
+  const bin = mkdtempSync(join(tmpdir(), 'agentbox-kubectl-'))
+  const kubectlPath = execFileSync('which', ['kubectl'], { encoding: 'utf8' }).trim()
+  const standIn = `#!/bin/sh\ncase "$*" in *" get ${kind}."*) echo "The connection to the server was refused: connection refused" >&2; exit 1;; esac\nexec ${kubectlPath} "$@"\n`
+  writeFileSync(join(bin, 'kubectl'), standIn, { mode: 0o755 })
+  const { PATH } = world.env
+  world.env.PATH = `${bin}:${PATH}`
+  try {
+    work()
+  } finally {
+    world.env.PATH = PATH
+    rmSync(bin, { recursive: true, force: true })
+  }
+}
+
 // A stand-in for Claude Code in the session shows what the developer finds when they open it.
 Then('session {string} opens on {string} with issue {int} given to NoVibe', function (session, host, number) {
   // Right after the comment, and without a terminal, so without starting on the issue.
@@ -242,6 +258,11 @@ Then('session {string} opens on {string} with issue {int} given to NoVibe', func
     assert.match(kept.stderr, /missing-14 has lost its container, so its work cannot be checked/)
   })
   openMissing('missing-14')
+  withoutAnswer(this, 'issues', () => {
+    const unknown = this.agentbox('rm', 'missing-14')
+    assert.notEqual(unknown.status, 0)
+    assert.match(unknown.stderr, /Cannot look up issues\.agentbox\.novibe\.org\/missing-14: .*connection refused/)
+  })
   for (const id of [session, 'missing-14', 'missing-15']) succeeded(this.agentbox('rm', id))
   assert.equal(succeeded(kubectl(['get', 'issues.agentbox.novibe.org,sandboxes,pods', '-o', 'name'])).stdout, '')
 })

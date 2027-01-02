@@ -18,7 +18,7 @@ const origin = (address) => `git://${address}`
 const runner = execFileSync('hostname', ['-I'], { encoding: 'utf8' }).split(' ')[0]
 const testHosts = join(tmpdir(), 'agentbox-test-hosts')
 const standardImage = process.env.AGENTBOX_TEST_STANDARD_IMAGE
-const sessionImage = readFileSync(join(repo, 'chart/values.yaml'), 'utf8').match(/^image: (.+)$/m)[1]
+const sessionImage = readFileSync(join(repo, 'charts/session/values.yaml'), 'utf8').match(/^image: (.+)$/m)[1]
 let agent
 let daemon
 let github

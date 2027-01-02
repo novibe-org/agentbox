@@ -2,10 +2,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import chart from '../chart/Chart.yaml' with { type: 'text' }
-import setup from '../chart/setup.sh' with { type: 'text' }
-import session from '../chart/templates/session.yaml' with { type: 'text' }
-import defaults from '../chart/values.yaml' with { type: 'text' }
+import chart from '../charts/session/Chart.yaml' with { type: 'text' }
+import setup from '../charts/session/setup.sh' with { type: 'text' }
+import session from '../charts/session/templates/session.yaml' with { type: 'text' }
+import defaults from '../charts/session/values.yaml' with { type: 'text' }
 import controllerChartFile from '../charts/controller/Chart.yaml' with { type: 'text' }
 import issueDefinition from '../charts/controller/templates/agentbox.novibe.org_issues.yaml' with { type: 'text' }
 import controllerTemplate from '../charts/controller/templates/controller.yaml' with { type: 'text' }
@@ -149,24 +149,36 @@ function exists(name: string, { status, stderr }: Outcome): boolean {
   return status === 0
 }
 
-export function removeSessionFrom(cluster: Cluster, id: string): Removed {
-  const resourceExists = (resource: string) => exists(resource, cluster.attempt('kubectl', ['get', resource]))
-  const issueResource = `issues.${apiGroup}/${id}`
-  const hasRelease = exists(`the release ${id}`, cluster.attempt('helm', ['status', id]))
-  const hasIssue = resourceExists(issueResource)
-  if (listSessionsOn(cluster).some((session) => session.id === id)) {
-    const checked = cluster.attempt('kubectl', ['exec', id, '--', 'sh', '-c', unpushedWork(id)])
-    if (checked.status === 3) return { outcome: 'lost' }
-    if (checked.status !== 0) fail(`Cannot check the work in ${id}: ${checked.stderr.trim()}`)
-    const repos = checked.stdout.split('\n').filter(Boolean)
-    if (repos.length) return { outcome: 'unpushed', repos }
-  } else if (resourceExists(`sandbox/${id}`)) return { outcome: 'lost' }
-  else if (!hasRelease && !hasIssue) return { outcome: 'missing' }
+// Why the work of a session with a pod keeps it from being removed, if it does.
+function keptWork(cluster: Cluster, id: string): Removed | undefined {
+  const checked = cluster.attempt('kubectl', ['exec', id, '--', 'sh', '-c', unpushedWork(id)])
+  if (checked.status === 3) return { outcome: 'lost' }
+  if (checked.status !== 0) fail(`Cannot check the work in ${id}: ${checked.stderr.trim()}`)
+  const repos = printable(checked.stdout).split('\n').filter(Boolean)
+  return repos.length ? { outcome: 'unpushed', repos } : undefined
+}
 
-  // The issue goes first, or the controller would start its session once the name is free.
-  if (hasIssue) cluster.run('kubectl', ['delete', issueResource, '--cascade=foreground'])
+type Owners = { hasRelease: boolean; hasIssue: boolean }
+
+const issueResource = (id: string) => `issues.${apiGroup}/${id}`
+
+// The issue goes first, or the controller would start its session once the name is free.
+function deleteSession(cluster: Cluster, id: string, { hasRelease, hasIssue }: Owners): void {
+  if (hasIssue) cluster.run('kubectl', ['delete', issueResource(id), '--cascade=foreground'])
   if (hasRelease) cluster.run('helm', ['uninstall', id, '--wait'])
   // A session that an agentbox up to 0.11 started for an issue is no Helm release and belongs to no issue.
   else cluster.run('kubectl', ['delete', `sandbox/${id}`, `configmap/${id}-setup`, '--ignore-not-found', '--cascade=foreground'])
+}
+
+export function removeSessionFrom(cluster: Cluster, id: string): Removed {
+  const resourceExists = (resource: string) => exists(resource, cluster.attempt('kubectl', ['get', resource]))
+  const hasRelease = exists(`the release ${id}`, cluster.attempt('helm', ['status', id]))
+  const hasIssue = resourceExists(issueResource(id))
+  const hasPod = listSessionsOn(cluster).some((session) => session.id === id)
+  if (!hasPod && resourceExists(`sandbox/${id}`)) return { outcome: 'lost' }
+  if (!hasPod && !hasRelease && !hasIssue) return { outcome: 'missing' }
+  const kept = hasPod ? keptWork(cluster, id) : undefined
+  if (kept) return kept
+  deleteSession(cluster, id, { hasRelease, hasIssue })
   return { outcome: 'removed' }
 }
