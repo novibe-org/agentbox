@@ -1,7 +1,7 @@
 // Runs in the pod of a session started for an issue: asks NoVibe's questions on the issue, and hands it the
 // reply of the host's owner. A reply arrives as an IssueComment of this host's Kubernetes API (ADR 0012).
 import { spawn } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 
@@ -9,8 +9,12 @@ const [container] = process.argv.slice(2)
 const { SESSION_ID: session, SESSION_ISSUE: issue, SESSION_OWNER: owner, SESSION_GITHUB_API: gitHubApi } = process.env
 const waiting = 'novibe:waiting'
 const questions = '/run/agentbox-questions'
+const gitHubToken = '/var/lib/agentbox/github-token/token'
+const claudeToken = '/var/lib/agentbox/claude-token/token'
 const comments = 'https://kubernetes.default.svc/apis/agentbox.novibe.org/v1alpha1/namespaces/default/issuecomments'
 const longestRetryMs = 60_000
+// What is open on the issue, kept with the workspace so that a reply still counts after a restart.
+const openQuestion = `/workspaces/.${session}-question.json`
 
 // Kubernetes renews both tokens while the session runs, so each request reads them again.
 const token = (file) => readFileSync(file, 'utf8').trim()
@@ -37,13 +41,16 @@ async function retry(signal, work) {
 
 const gitHub = (signal, method, path, body) =>
   retry(signal, () =>
-    request(`${gitHubApi}/repos/${issue}${path}`, '/var/lib/agentbox/github-token/token', {
+    request(`${gitHubApi}/repos/${issue}${path}`, gitHubToken, {
       method,
       signal,
       headers: { accept: 'application/vnd.github+json' },
       body: body && JSON.stringify(body),
     }),
   )
+
+// The question is public, and an agent misled by what it read could put a token in it.
+const withoutTokens = (text) => [gitHubToken, claudeToken].filter(existsSync).map(token).filter(Boolean).reduce((safe, secret) => safe.replaceAll(secret, '[token]'), text)
 
 const asComment = (asked) =>
   [
@@ -87,17 +94,31 @@ function handOver(id, answer) {
   inContainer(`cat > ${file}.part && mv ${file}.part ${file}`, ['pipe', 'inherit', 'inherit']).stdin.end(JSON.stringify(answer))
 }
 
-async function ask(id, input, signal) {
+// Posts the question, unless it is the one that is open already, and tells since when a reply counts.
+async function post(input, signal) {
+  const asked = JSON.stringify(input.questions)
+  const open = existsSync(openQuestion) && JSON.parse(readFileSync(openQuestion, 'utf8'))
+  if (open.asked === asked) return Date.parse(open.since)
   // The label and the assignee decide whether a reply reaches this host, so they are there before the question.
   await gitHub(signal, 'POST', '/labels', { labels: [waiting] })
   await gitHub(signal, 'POST', '/assignees', { assignees: [owner] })
-  const posted = await (await gitHub(signal, 'POST', '/comments', { body: asComment(input.questions) })).json()
+  const posted = await (await gitHub(signal, 'POST', '/comments', { body: withoutTokens(asComment(input.questions)) })).json()
+  writeFileSync(openQuestion, JSON.stringify({ asked, since: posted.created_at }))
+  return Date.parse(posted.created_at)
+}
+
+let unlabelled = Promise.resolve()
+
+async function ask(id, input, signal) {
+  await unlabelled
+  const since = await post(input, signal)
   let reply
-  while (!reply) reply = await retry(signal, () => firstReply(signal, Date.parse(posted.created_at)))
+  while (!reply) reply = await retry(signal, () => firstReply(signal, since))
   const answers = Object.fromEntries(input.questions.map(({ question }) => [question, reply.spec.body]))
-  // The label goes first: the next question sets it again.
-  await gitHub(signal, 'DELETE', `/labels/${encodeURIComponent(waiting)}`)
+  rmSync(openQuestion, { force: true })
   handOver(id, { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { ...input, answers } } })
+  // The next question waits for this, as it sets the label again.
+  unlabelled = gitHub(new AbortController().signal, 'DELETE', `/labels/${encodeURIComponent(waiting)}`)
 }
 
 // The hook in the dev container writes each question as a line: its id, then what Claude Code told the hook.

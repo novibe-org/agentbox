@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { token as claudeToken } from '../support/claude.mjs'
 import { app, colleague, developer, repositoryId } from '../support/github.mjs'
 
 const agentbox = resolve(import.meta.dirname, '../..')
@@ -131,7 +132,7 @@ function useClaude(world) {
 }
 
 Given('developer {string} has host {string}, which takes issues from "acme"', function (login, host) {
-  this.env.CLAUDE_CODE_OAUTH_TOKEN = 'sk-ant-oat01-agentbox-test-token'
+  this.env.CLAUDE_CODE_OAUTH_TOKEN = claudeToken
   Object.assign(this.env, { GITHUB_API_URL: this.github.api, GITHUB_APP_ID: app.id, GITHUB_APP_PRIVATE_KEY: this.github.privateKey })
   succeeded(this.agentbox('host', 'create', host, '--provider', 'hetzner'))
   succeeded(takeIssues(this, login, host))
@@ -254,7 +255,7 @@ async function asked(world, text) {
 }
 
 function startNoVibe(world, login, number, title) {
-  Object.assign(world.env, { GITHUB_API_URL: world.github.api, GITHUB_APP_ID: app.id, GITHUB_APP_PRIVATE_KEY: world.github.privateKey, CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-agentbox-test-token' })
+  Object.assign(world.env, { GITHUB_API_URL: world.github.api, GITHUB_APP_ID: app.id, GITHUB_APP_PRIVATE_KEY: world.github.privateKey, CLAUDE_CODE_OAUTH_TOKEN: claudeToken })
   succeeded(world.agentbox('host', 'create', 'devbox', '--provider', 'hetzner'))
   succeeded(takeIssues(world, login, 'devbox'))
   useClaude(world)
@@ -284,6 +285,7 @@ Then('"acme-agent" asks on issue {int} {string}, with {string} recommended over 
   assert.ok(comment.body.startsWith(`**1. ${text}**\n`), comment.body)
   assert.ok(first.includes(`${recommended} (Recommended)`), comment.body)
   assert.ok(second.includes(other), comment.body)
+  assert.doesNotMatch(comment.body, new RegExp(claudeToken), 'the Claude token is public')
 })
 
 Then('issue {int} has the label {string} and is assigned to {string}', function (number, name, login) {

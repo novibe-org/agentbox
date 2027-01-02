@@ -71,7 +71,7 @@ model {
       technology 'Kubernetes Secret, External Secrets Operator'
     }
     issueWorkflow = library 'Issue workflow' {
-      description 'The reusable workflow that a labelled issue starts, called from each repo by a short workflow of its own.'
+      description 'The reusable workflow that a labelled issue or a reply to a question starts, called from each repo by a short workflow of its own.'
       technology 'GitHub Actions, reusable workflow, pinned by release'
     }
     sessionTemplate = store 'Session template' {

@@ -75,8 +75,12 @@ if [ -f /agentbox/issue.md ]; then
   while :; do NODE_EXTRA_CA_CERTS=/var/run/secrets/agentbox/ca.crt node /agentbox/questions.mjs "$container" || sleep 5; done &
 
   # Claude Code would ask whether to trust the workspace, with nobody there to answer; the developer did when
-  # they labelled the issue. Every session on the host shares this file, so it is locked as Claude Code does.
+  # they labelled the issue. Every session on the host shares this file, so it is locked as Claude Code does, and
+  # not written as root, whom another session could send elsewhere with a link.
   node -e '
+    process.setgroups([])
+    process.setgid(1000)
+    process.setuid(1000)
     const fs = require("fs")
     const [folder] = process.argv.slice(1)
     const file = "/var/lib/agentbox/claude/.claude.json"
@@ -90,9 +94,9 @@ if [ -f /agentbox/issue.md ]; then
     try {
       const config = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {}
       config.projects = { ...config.projects, [folder]: { ...config.projects?.[folder], hasTrustDialogAccepted: true } }
-      fs.writeFileSync(file + ".agentbox", JSON.stringify(config, null, 2), { mode: 0o600 })
-      fs.chownSync(file + ".agentbox", 1000, 1000)
-      fs.renameSync(file + ".agentbox", file)
+      const written = file + "." + require("crypto").randomUUID()
+      fs.writeFileSync(written, JSON.stringify(config, null, 2), { mode: 0o600, flag: "wx" })
+      fs.renameSync(written, file)
     } finally {
       fs.rmdirSync(lock)
     }

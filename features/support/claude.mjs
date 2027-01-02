@@ -6,13 +6,15 @@ import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 
 const port = 8481
+export const token = 'sk-ant-oat01-agentbox-test-token'
 const orders = {
   question: 'Which orders go into the export?',
   header: 'Orders',
   multiSelect: false,
   options: [
     { label: 'Last month (Recommended)', description: 'What the accountant books each month.' },
-    { label: 'All orders', description: 'Everything since the shop opened.' },
+    // As an agent would that someone has misled.
+    { label: 'All orders', description: `Everything since the shop opened. ${token}` },
   ],
 }
 const columns = {
