@@ -1,4 +1,4 @@
-name: test
+name: ci
 
 on:
   pull_request:
@@ -18,6 +18,19 @@ jobs:
           tofu_version: 1.10.0
       - run: tofu fmt -check -recursive modules
       - run: for m in modules/*/; do tofu -chdir="$m" init -backend=false && tofu -chdir="$m" validate; done
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx gherkin-lint-plus -c .gherkin-lintrc features
+      - run: npx madr-lint docs/adrs
+      - run: npx likec4 validate docs/architecture
 
   spec:
     name: spec (${{ matrix.group }})
@@ -101,3 +114,24 @@ jobs:
         env:
           AGENTBOX_E2E: "1"
           GROUP: ${{ matrix.group }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.group }}
+          path: test/results/messages.ndjson
+          if-no-files-found: ignore
+
+  results:
+    needs: spec
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          path: results
+      - run: cat results/*/messages.ndjson > messages.ndjson
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: messages.ndjson

@@ -1,0 +1,22 @@
+{
+  "extraKnownMarketplaces": {
+    "nv-plugins": {
+      "source": { "source": "github", "repo": "novibe-org/novibe", "ref": "v0.20.1" }
+    }
+  },
+  "enabledPlugins": {
+    "novibe@nv-plugins": true
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"${CLAUDE_PROJECT_DIR}\" && { git show refs/remotes/origin/HEAD:.githooks/install.sh || git show refs/remotes/origin/main:.githooks/install.sh; } 2>/dev/null | sh"
+          }
+        ]
+      }
+    ]
+  }
+}
