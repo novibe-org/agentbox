@@ -14,7 +14,6 @@ deployment {
       instanceOf agentbox.controller
       instanceOf agentbox.sessionTemplate
       instanceOf agentbox.claudeToken
-      instanceOf agentbox.claudeConfiguration
       instanceOf agentbox.githubAppKey
       instanceOf agentbox.githubToken
     }
